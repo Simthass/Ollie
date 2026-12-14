@@ -168,3 +168,30 @@ def test_live_alignment_matches_offline_model():
     # File inference can append a final partial patch padded with silence.
     # The live stream only emits complete patches.
     np.testing.assert_allclose(actual, expected[:4], atol=1e-5)
+
+
+def test_saved_rule_controls_live_detection(rig, monkeypatch, capsys):
+    from ollie import rules
+
+    engine, *_ = rig
+    rules.save({"Speech": rules.Rule(0.7, 10, False), "Knock": rules.Rule(0.4, 1, True)})
+    clock = Mock()
+    clock.monotonic.side_effect = [10, 11, 12, 13, 14, 15, 21]
+    monkeypatch.setattr(live, "time", clock)
+    alerts = run_ai(
+        rig,
+        [
+            [0.6, 0.99, 0, 0, 0],
+            [0.9, 0, 0, 0, 0],
+            [0.9, 0, 0, 0, 0],
+            [0, 0, 0, 0.5, 0],
+            [0, 0, 0, 0.5, 0],
+            [0.9, 0, 0, 0, 0],
+            [0.9, 0, 0, 0, 0],
+        ],
+    )
+    assert alerts == ["Knock", "Knock"]
+    output = capsys.readouterr().out
+    assert output.count("Detected Speech") == 2
+    assert "Detected Doorbell" not in output
+    assert engine.infer.call_count == 7

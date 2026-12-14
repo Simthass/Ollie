@@ -59,7 +59,7 @@ ollie listen --ai --watch Speech --show-scores
 ollie listen --ai --watch Doorbell --watch Knock --threshold 0.25
 ```
 
-- Each `--watch` selects a YAMNet label by name. These choices replace the defaults.
+- Each `--watch` selects a label or @category. Choices replace the watch list for this run.
   Quote multiword labels. Names are case insensitive.
 - `--show-scores` prints the three highest scores across all classes. Only watched
   sounds can trigger alerts. Scores are model outputs, not accuracy percentages.
@@ -67,8 +67,45 @@ ollie listen --ai --watch Doorbell --watch Knock --threshold 0.25
   of more false alerts. Ordinary `ollie listen` still uses saved profiles at 0.85.
 - The first window spans 975 ms. Subsequent results arrive every 480 ms under
   normal load. The highest eligible label triggers a terminal and desktop alert,
-  with a six-second cooldown per label. If the desktop queue fills, the terminal
+  with a six-second cooldown per label by default. If the desktop queue fills, the terminal
   still shows alerts. Input gaps reset the window.
+
+### Search sounds and save AI alerts
+
+After `ollie model install`, browse the 521 verified labels without opening the
+microphone. Ollie groups them into 22 categories. Search is case insensitive.
+
+```bash
+ollie sounds --categories
+ollie sounds door
+ollie sounds --category pets
+ollie sounds "bell ringing" --category phones
+```
+
+Set a lower score cutoff for knocks, watch pets in the terminal, then enable
+desktop notifications for barks. Restart the AI listener to pick up changes.
+
+```bash
+ollie rules set Knock --threshold 0.25 --cooldown 10
+ollie rules set @pets --no-desktop
+ollie rules set Bark --desktop
+ollie rules list
+ollie listen --ai
+```
+
+- `set` adds sounds or updates only the fields supplied. Group edits apply to
+  each label in the group. Quote exact names that include spaces or commas.
+- Thresholds are above 0 and at most 1. Cooldown is in seconds (0–86400).
+  Zero allows an alert every window. Terminal output remains enabled.
+- `ollie rules remove @pets` removes the group, including Bark. Removing the
+  last sound leaves an empty list. Use `ollie rules reset` to delete all saved
+  AI settings and restore Doorbell, Ding-dong and Knock.
+- `ollie listen --ai --watch @doors --threshold 0.4` temporarily selects the doors
+  group and overrides all thresholds for that run. Saved cooldowns and desktop
+  preferences still apply to matching labels. Unconfigured sounds use defaults.
+
+Settings live in `$XDG_CONFIG_HOME/ollie/rules.json`, normally
+`~/.config/ollie/rules.json`. They never modify custom recordings or profiles.
 
 ### Classify a file
 

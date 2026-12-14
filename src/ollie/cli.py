@@ -7,12 +7,13 @@ from pathlib import Path
 
 import numpy as np
 
-from . import models, profiles
+from . import catalog, models, profiles, rules
 from .audio import microphone, notify
 from .detection import HOP, RATE, SAMPLES, WINDOW, features, match
-from .live import AI_THRESHOLD, COOLDOWN, listen_ai
+from .live import listen_ai
 from .preprocessing import read_clip
-from .yamnet import Yamnet
+from .rules import AI_THRESHOLD, COOLDOWN
+from .yamnet import Yamnet, load_labels
 
 
 def learn(name: str) -> None:
@@ -70,12 +71,79 @@ def manage_model(action: str) -> None:
     print(f"YAMNet {models.status()} • {models.directory()}")
 
 
+def add_preferences(commands) -> None:
+    sounds = commands.add_parser("sounds", help="Browse and search YAMNet sounds")
+    sounds.add_argument("query", nargs="?", default="", help="Words in a sound name")
+    group = sounds.add_mutually_exclusive_group()
+    group.add_argument("--categories", action="store_true", help="List group names and sizes")
+    group.add_argument("--category", help="Limit search to a category, e.g. doors")
+
+    editor = commands.add_parser("rules", help="Save AI watch and alert preferences")
+    actions = editor.add_subparsers(dest="action", required=True)
+    actions.add_parser("list", help="Show watched sounds and their settings")
+    change = actions.add_parser("set", help="Add or update sounds or @categories")
+    change.add_argument("targets", nargs="+", metavar="SOUND")
+    change.add_argument("--threshold", type=float, help="Minimum score, above 0 and at most 1")
+    change.add_argument("--cooldown", type=float, help="Seconds between alerts (0 to 86400)")
+    change.add_argument(
+        "--desktop",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Enable or disable desktop pop-ups",
+    )
+    remove = actions.add_parser("remove", help="Stop watching sounds or @categories")
+    remove.add_argument("targets", nargs="+", metavar="SOUND")
+    actions.add_parser("reset", help="Delete saved AI rules and restore defaults")
+
+
+def show_sounds(args) -> None:
+    if args.categories:
+        if args.query:
+            raise ValueError("Use --category NAME to search within a group.")
+        for name, indices in catalog.CATEGORIES.items():
+            print(f"@{name:<16} {len(indices)}")
+        return
+    matches = catalog.search(load_labels(), args.query, args.category)
+    if not matches:
+        print("No matching sounds. Try ollie sounds --categories.")
+    for category, name in matches:
+        print(f"@{category:<16} {name}")
+
+
+def manage_rules(args) -> None:
+    if args.action == "reset":
+        rules.path().unlink(missing_ok=True)
+        print("Restored default AI alerts for " + ", ".join(rules.DEFAULT_WATCH))
+        return
+    labels = load_labels()
+    if args.action == "set":
+        settings = rules.update(
+            labels,
+            args.targets,
+            threshold=args.threshold,
+            cooldown=args.cooldown,
+            desktop=args.desktop,
+        )
+    elif args.action == "remove":
+        settings = rules.update(labels, args.targets, remove=True)
+    else:
+        settings = rules.load(labels)
+    if not settings:
+        print("No AI sounds selected. Use ollie rules set or ollie rules reset.")
+        return
+    print("Threshold  Cooldown  Desktop  Sound")
+    for name, rule in settings.items():
+        desktop = "on" if rule.desktop else "off"
+        print(f"{rule.threshold:<10g} {rule.cooldown:>6g}s   {desktop:<7}  {name}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="ollie", description="Local sound alerts for Linux")
     parser.add_argument(
         "--version", action="version", version=f"Ollie {version('ollie-desktop')}"
     )
     commands = parser.add_subparsers(dest="command", required=True)
+    add_preferences(commands)
     commands.add_parser("learn", help="Create or replace a sound profile").add_argument("name")
     listener = commands.add_parser("listen", help="Monitor learned sounds or use YAMNet")
     listener.add_argument(
@@ -89,7 +157,7 @@ def main(argv: list[str] | None = None) -> int:
         action="append",
         default=[],
         metavar="LABEL",
-        help="With --ai, replace the default watch list. Repeat for multiple labels.",
+        help="With --ai, temporarily select a label or @category. Repeat to combine.",
     )
     listener.add_argument(
         "--show-scores",
@@ -104,7 +172,11 @@ def main(argv: list[str] | None = None) -> int:
     classify.add_argument("--top", type=int, choices=range(1, 11), default=5)
     args = parser.parse_args(argv)
     try:
-        if args.command == "model":
+        if args.command == "sounds":
+            show_sounds(args)
+        elif args.command == "rules":
+            manage_rules(args)
+        elif args.command == "model":
             manage_model(args.action)
         elif args.command == "classify":
             samples = read_clip(args.path)
@@ -117,7 +189,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.threshold is not None and not 0 < args.threshold <= 1:
             parser.error("Choose a threshold above 0 and at most 1.")
         elif args.ai:
-            listen_ai(args.threshold or AI_THRESHOLD, args.watch, args.show_scores)
+            listen_ai(args.threshold, args.watch, args.show_scores)
         elif args.watch or args.show_scores:
             parser.error("--watch and --show-scores require --ai.")
         else:

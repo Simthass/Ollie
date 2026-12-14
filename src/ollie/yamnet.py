@@ -22,12 +22,17 @@ def _labels(data: bytes) -> tuple[str, ...]:
     return tuple(row["display_name"] for row in rows)
 
 
+def load_labels() -> tuple[str, ...]:
+    """Read the verified class map without starting the inference runtime."""
+    return _labels(models.read(models.LABELS))
+
+
 class Yamnet:
     """Reuse one runtime session across multiple clips."""
 
     def __init__(self) -> None:
         graph = models.read(models.GRAPH)
-        self.labels = _labels(models.read(models.LABELS))
+        self.labels = load_labels()
         try:
             import onnxruntime as ort
         except (ImportError, OSError) as exc:
