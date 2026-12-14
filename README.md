@@ -35,18 +35,43 @@ If you get too many alerts, try `ollie listen --threshold 0.92`. Lower the defau
 of 0.85 for more sensitivity. A score is a similarity measure, not a probability.
 Ollie can miss sounds or produce false positives. Use it only for convenience.
 
-## How it works
+## Pretrained sound classification
+
+Install the optional CPU runtime in your active virtual environment, then download
+the model and class labels once (about 16 MB).
+
+```bash
+python -m pip install -e '.[dev,ai]'
+ollie model install
+ollie model status
+ollie model verify
+ollie classify clip.wav --top 5
+```
+
+Use a mono 16 kHz, 16-bit PCM WAV of up to 30 seconds. The results rank the mean
+score across frames for each of 521 classes. Brief sounds may be diluted.
+Only file classification uses YAMNet. Live listening still uses your learned profiles.
+
+Ollie downloads the [Audio Magic ONNX export](https://huggingface.co/audiomagic/yamnet-onnx/tree/f25b741c2f0bdc6d7e6db24b5fddda23347dbafd)
+of [Google YAMNet](https://github.com/tensorflow/models/tree/master/research/audioset/yamnet)
+(Apache 2.0). The export includes the waveform frontend. Ollie checks SHA-256
+before installing and loading each asset. Files live under
+`$XDG_DATA_HOME/ollie/models/yamnet` (default `~/.local/share/ollie/models/yamnet`).
+Run `ollie model install` again to repair missing or damaged files.
+`ollie model status` reports file integrity. `ollie model verify` also runs a local
+silence test. `ollie model remove` deletes this version's model and labels only.
+
+## How live listening works
 
 - Capture mono audio at 16 kHz using sounddevice and PortAudio.
 - Measure frequency patterns in four intervals after a sound begins.
 - Compare a two-second rolling window with three examples every 200 ms.
 - Alert when at least two examples match. Repeat alerts for that sound wait six seconds.
 
-This version uses local template matching. It has no pretrained model or automatic volume control.
 The microphone opens only during recording and listening. Ollie keeps raw audio in memory
 and writes only feature arrays under `$XDG_DATA_HOME/ollie/profiles` (default
 `~/.local/share/ollie/profiles`). Remove a profile's .npy file while stopped to forget it.
-No network service or account is required.
+After installation, classification and listening work offline.
 
 ## Development
 
@@ -55,6 +80,9 @@ python -m pytest -q
 ruff check .
 ruff format --check .
 ```
+
+Run `OLLIE_TEST_YAMNET=1 python -m pytest -q` after installing the model to include
+the offline inference test. Default tests never download a model.
 
 Tests use synthesized audio and simulated microphone input. For a hardware check,
 record a real chime, listen for a repeat, then check for unwanted alerts during normal use.

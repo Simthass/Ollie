@@ -3,12 +3,14 @@
 import argparse
 import time
 from importlib.metadata import version
+from pathlib import Path
 
 import numpy as np
 
-from . import profiles
+from . import models, profiles
 from .audio import microphone, notify
-from .detection import HOP, SAMPLES, WINDOW, features, match
+from .detection import HOP, RATE, SAMPLES, WINDOW, features, match
+from .yamnet import Yamnet, read_clip
 
 COOLDOWN = 6.0
 
@@ -54,6 +56,20 @@ def listen(threshold: float) -> None:
                     notify(name, score)
 
 
+def manage_model(action: str) -> None:
+    if action == "install":
+        models.install()
+    elif action == "remove":
+        models.remove()
+    elif action == "verify":
+        engine = Yamnet()
+        label, _ = engine.classify(np.zeros(RATE, dtype=np.float32), 1)[0]
+        if label != "Silence":
+            raise RuntimeError("YAMNet failed the silence check.")
+        print(f"CPU inference passed. {len(engine.labels)} labels. Test result: {label}.")
+    print(f"YAMNet {models.status()} • {models.directory()}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="ollie", description="Local sound alerts for Linux")
     parser.add_argument(
@@ -65,9 +81,20 @@ def main(argv: list[str] | None = None) -> int:
         "--threshold", type=float, default=0.85, help="Similarity cutoff (default 0.85)"
     )
     commands.add_parser("list", help="List saved profiles without opening the microphone")
+    model = commands.add_parser("model", help="Manage local YAMNet files")
+    model.add_argument("action", choices=["install", "status", "verify", "remove"])
+    classify = commands.add_parser("classify", help="Score a 16 kHz mono PCM16 WAV offline")
+    classify.add_argument("path", type=Path)
+    classify.add_argument("--top", type=int, choices=range(1, 11), default=5)
     args = parser.parse_args(argv)
     try:
-        if args.command == "learn":
+        if args.command == "model":
+            manage_model(args.action)
+        elif args.command == "classify":
+            samples = read_clip(args.path)
+            for label, score in Yamnet().classify(samples, args.top):
+                print(f"{score:.4f}  {label}")
+        elif args.command == "learn":
             learn(args.name)
         elif args.command == "list":
             print("\n".join(profiles.load()) or "No profiles yet.")
