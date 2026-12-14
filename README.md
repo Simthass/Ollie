@@ -2,8 +2,8 @@
 
 Headphones on. Still connected.
 
-Ollie is a Linux command-line prototype that recognizes short sounds you teach it.
-Record a chime three times, then listen for similar sounds through your default microphone.
+Ollie listens for sounds through your default Linux microphone. Use the pretrained
+YAMNet model or teach Ollie a particular chime with three examples.
 Alerts appear in the terminal and, with a running notification daemon, on your desktop.
 
 ## Arch Linux setup
@@ -18,7 +18,7 @@ python -m pip install -e '.[dev]'
 ollie --version
 ```
 
-## Try a doorbell
+## Teach Ollie a doorbell
 
 ```bash
 ollie learn doorbell
@@ -45,6 +45,34 @@ python -m pip install -e '.[dev,ai]'
 ollie model install
 ollie model status
 ollie model verify
+ollie listen --ai
+```
+
+### Live AI alerts
+
+By default, `ollie listen --ai` watches for Doorbell, Ding-dong and Knock.
+No saved profiles are needed. Stop with Ctrl+C. To try the microphone with your
+own voice, run the first example and speak for a few seconds.
+
+```bash
+ollie listen --ai --watch Speech --show-scores
+ollie listen --ai --watch Doorbell --watch Knock --threshold 0.25
+```
+
+- Each `--watch` selects a YAMNet label by name. These choices replace the defaults.
+  Quote multiword labels. Names are case insensitive.
+- `--show-scores` prints the three highest scores across all classes. Only watched
+  sounds can trigger alerts. Scores are model outputs, not accuracy percentages.
+- The default AI threshold is 0.35. Lower it to detect weaker matches at the cost
+  of more false alerts. Ordinary `ollie listen` still uses saved profiles at 0.85.
+- The first window spans 975 ms. Subsequent results arrive every 480 ms under
+  normal load. The highest eligible label triggers a terminal and desktop alert,
+  with a six-second cooldown per label. If the desktop queue fills, the terminal
+  still shows alerts. Input gaps reset the window.
+
+### Classify a file
+
+```bash
 ollie classify clip.wav --top 5
 ```
 
@@ -57,9 +85,8 @@ Ollie scales samples to their full-scale range, averages stereo channels and use
 SoXR to resample to 16 kHz. Output is bounded to [-1, 1]. Quiet recordings stay
 quiet, so background noise isn't boosted to full volume.
 
-The results rank the mean
-score across frames for each of 521 classes. Brief sounds may be diluted.
-Only file classification uses YAMNet. Live listening still uses your learned profiles.
+File results rank the mean score across frames for each of 521 classes.
+Brief sounds may be diluted.
 
 Ollie downloads the [Audio Magic ONNX export](https://huggingface.co/audiomagic/yamnet-onnx/tree/f25b741c2f0bdc6d7e6db24b5fddda23347dbafd)
 of [Google YAMNet](https://github.com/tensorflow/models/tree/master/research/audioset/yamnet)
@@ -70,11 +97,14 @@ Run `ollie model install` again to repair missing or damaged files.
 `ollie model status` reports file integrity. `ollie model verify` also runs a local
 silence test. `ollie model remove` deletes this version's model and labels only.
 
-## How live listening works
+## Microphone capture and learned profiles
 
 - Prefer 16 kHz mono capture. If unavailable, try the default microphone's
   native rate in mono or stereo and convert continuously to 16 kHz mono.
 - Reset resampling history on dropped input so audio across a gap isn't joined.
+
+In learned profile mode, Ollie takes these steps.
+
 - Measure frequency patterns in four intervals after a sound begins.
 - Compare a two-second rolling window with three examples every 200 ms.
 - Alert when at least two examples match. Repeat alerts for that sound wait six seconds.
@@ -93,7 +123,7 @@ ruff format --check .
 ```
 
 Run `OLLIE_TEST_YAMNET=1 python -m pytest -q` after installing the model to include
-the offline inference test. Default tests never download a model.
+the offline inference and streaming tests. Default tests never download a model.
 
 Tests use synthesized audio and simulated microphone input. For a hardware check,
 record a real chime, listen for a repeat, then check for unwanted alerts during normal use.

@@ -47,6 +47,10 @@ def microphone():
 
 def notify(name: str, score: float) -> None:
     print(f"Detected {name} • similarity {score:.2f}", flush=True)
+    desktop_alert(name)
+
+
+def desktop_alert(name: str) -> None:
     binary = shutil.which("notify-send")
     if binary:
         try:

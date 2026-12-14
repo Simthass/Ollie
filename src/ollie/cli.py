@@ -10,10 +10,9 @@ import numpy as np
 from . import models, profiles
 from .audio import microphone, notify
 from .detection import HOP, RATE, SAMPLES, WINDOW, features, match
+from .live import AI_THRESHOLD, COOLDOWN, listen_ai
 from .preprocessing import read_clip
 from .yamnet import Yamnet
-
-COOLDOWN = 6.0
 
 
 def learn(name: str) -> None:
@@ -78,8 +77,24 @@ def main(argv: list[str] | None = None) -> int:
     )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("learn", help="Create or replace a sound profile").add_argument("name")
-    commands.add_parser("listen", help="Watch for learned sounds").add_argument(
-        "--threshold", type=float, default=0.85, help="Similarity cutoff (default 0.85)"
+    listener = commands.add_parser("listen", help="Monitor learned sounds or use YAMNet")
+    listener.add_argument(
+        "--ai", action="store_true", help="Use offline YAMNet without profiles"
+    )
+    listener.add_argument(
+        "--threshold", type=float, help=f"Minimum score (profiles 0.85, AI {AI_THRESHOLD})"
+    )
+    listener.add_argument(
+        "--watch",
+        action="append",
+        default=[],
+        metavar="LABEL",
+        help="With --ai, replace the default watch list. Repeat for multiple labels.",
+    )
+    listener.add_argument(
+        "--show-scores",
+        action="store_true",
+        help="With --ai, print the top 3 scores per window",
     )
     commands.add_parser("list", help="List saved profiles without opening the microphone")
     model = commands.add_parser("model", help="Manage local YAMNet files")
@@ -99,10 +114,14 @@ def main(argv: list[str] | None = None) -> int:
             learn(args.name)
         elif args.command == "list":
             print("\n".join(profiles.load()) or "No profiles yet.")
-        elif 0 < args.threshold <= 1:
-            listen(args.threshold)
-        else:
+        elif args.threshold is not None and not 0 < args.threshold <= 1:
             parser.error("Choose a threshold above 0 and at most 1.")
+        elif args.ai:
+            listen_ai(args.threshold or AI_THRESHOLD, args.watch, args.show_scores)
+        elif args.watch or args.show_scores:
+            parser.error("--watch and --show-scores require --ai.")
+        else:
+            listen(args.threshold or 0.85)
     except (KeyboardInterrupt, EOFError):
         print("\nStopped.")
         return 130
