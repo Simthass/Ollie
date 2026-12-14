@@ -2,34 +2,15 @@
 
 import csv
 import io
-import wave
-from pathlib import Path
 
 import numpy as np
 
 from . import models
-from .detection import RATE
+from .preprocessing import MAX_SAMPLES
+from .preprocessing import read_clip as read_clip
 
 CLASSES = 521
 EMBEDDING_SIZE = 1024
-MAX_SAMPLES = 30 * RATE
-
-
-def read_clip(path: Path) -> np.ndarray:
-    """Accept only native-rate PCM clips until resampling is supported."""
-    try:
-        with wave.open(str(path), "rb") as wav:
-            if (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) != (1, 2, RATE):
-                raise ValueError("Expected a mono 16 kHz, 16-bit PCM WAV.")
-            frames = wav.getnframes()
-            if not 0 < frames <= MAX_SAMPLES:
-                raise ValueError("Use a nonempty clip up to 30 seconds long.")
-            raw = wav.readframes(frames)
-            if len(raw) != 2 * frames:
-                raise ValueError("Truncated WAV file.")
-    except (wave.Error, EOFError) as exc:
-        raise ValueError("Expected a valid PCM WAV file.") from exc
-    return np.frombuffer(raw, dtype="<i2").astype(np.float32) / np.float32(32768)
 
 
 def _labels(data: bytes) -> tuple[str, ...]:

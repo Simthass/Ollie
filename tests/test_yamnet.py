@@ -139,8 +139,8 @@ def test_pcm_conversion(tmp_path):
 
 def test_wrong_rate_and_malformed_wav(tmp_path):
     path = tmp_path / "wrong.wav"
-    write_wav(path, 44100)
-    with pytest.raises(ValueError, match="16 kHz"):
+    write_wav(path, 4000)
+    with pytest.raises(ValueError, match="8 and 192 kHz"):
         yamnet.read_clip(path)
     path.write_bytes(b"invalid")
     with pytest.raises(ValueError, match="WAV"):

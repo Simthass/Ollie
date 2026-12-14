@@ -10,7 +10,8 @@ import numpy as np
 from . import models, profiles
 from .audio import microphone, notify
 from .detection import HOP, RATE, SAMPLES, WINDOW, features, match
-from .yamnet import Yamnet, read_clip
+from .preprocessing import read_clip
+from .yamnet import Yamnet
 
 COOLDOWN = 6.0
 
@@ -83,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("list", help="List saved profiles without opening the microphone")
     model = commands.add_parser("model", help="Manage local YAMNet files")
     model.add_argument("action", choices=["install", "status", "verify", "remove"])
-    classify = commands.add_parser("classify", help="Score a 16 kHz mono PCM16 WAV offline")
+    classify = commands.add_parser("classify", help="Score a mono or stereo PCM WAV offline")
     classify.add_argument("path", type=Path)
     classify.add_argument("--top", type=int, choices=range(1, 11), default=5)
     args = parser.parse_args(argv)

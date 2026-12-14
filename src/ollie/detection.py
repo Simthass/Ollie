@@ -2,7 +2,8 @@
 
 import numpy as np
 
-RATE = 16_000
+from .preprocessing import RATE as RATE
+
 WINDOW = RATE * 2
 HOP = RATE // 5
 SAMPLES = 3

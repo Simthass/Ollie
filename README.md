@@ -48,7 +48,16 @@ ollie model verify
 ollie classify clip.wav --top 5
 ```
 
-Use a mono 16 kHz, 16-bit PCM WAV of up to 30 seconds. The results rank the mean
+Use an integer PCM WAV up to 30 seconds long. Ollie accepts mono or stereo,
+8/16/24/32-bit samples, and rates from 8 to 192 kHz. For WAVE_FORMAT_EXTENSIBLE
+PCM files, use Python 3.12 or newer. Compressed and floating-point WAV files
+are unsupported.
+
+Ollie scales samples to their full-scale range, averages stereo channels and uses
+SoXR to resample to 16 kHz. Output is bounded to [-1, 1]. Quiet recordings stay
+quiet, so background noise isn't boosted to full volume.
+
+The results rank the mean
 score across frames for each of 521 classes. Brief sounds may be diluted.
 Only file classification uses YAMNet. Live listening still uses your learned profiles.
 
@@ -63,7 +72,9 @@ silence test. `ollie model remove` deletes this version's model and labels only.
 
 ## How live listening works
 
-- Capture mono audio at 16 kHz using sounddevice and PortAudio.
+- Prefer 16 kHz mono capture. If unavailable, try the default microphone's
+  native rate in mono or stereo and convert continuously to 16 kHz mono.
+- Reset resampling history on dropped input so audio across a gap isn't joined.
 - Measure frequency patterns in four intervals after a sound begins.
 - Compare a two-second rolling window with three examples every 200 ms.
 - Alert when at least two examples match. Repeat alerts for that sound wait six seconds.
