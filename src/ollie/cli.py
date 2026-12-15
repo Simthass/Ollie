@@ -82,6 +82,7 @@ def add_preferences(commands) -> None:
     actions = editor.add_subparsers(dest="action", required=True)
     actions.add_parser("list", help="Show watched sounds and their settings")
     change = actions.add_parser("set", help="Add or update sounds or @categories")
+    change.add_argument("--mode", choices=rules.MODES, help="Save an AI alert filter")
     change.add_argument("targets", nargs="+", metavar="SOUND")
     change.add_argument("--threshold", type=float, help="Minimum score, above 0 and at most 1")
     change.add_argument("--cooldown", type=float, help="Seconds between alerts (0 to 86400)")
@@ -123,6 +124,7 @@ def manage_rules(args) -> None:
             threshold=args.threshold,
             cooldown=args.cooldown,
             desktop=args.desktop,
+            mode=args.mode,
         )
     elif args.action == "remove":
         settings = rules.update(labels, args.targets, remove=True)
@@ -131,10 +133,12 @@ def manage_rules(args) -> None:
     if not settings:
         print("No AI sounds selected. Use ollie rules set or ollie rules reset.")
         return
-    print("Threshold  Cooldown  Desktop  Sound")
+    print("Threshold  Cooldown  Desktop  Mode      Sound")
     for name, rule in settings.items():
         desktop = "on" if rule.desktop else "off"
-        print(f"{rule.threshold:<10g} {rule.cooldown:>6g}s   {desktop:<7}  {name}")
+        print(
+            f"{rule.threshold:<10g} {rule.cooldown:>6g}s   {desktop:<7}  {rule.mode:<8}  {name}"
+        )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -151,6 +155,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     listener.add_argument(
         "--threshold", type=float, help=f"Minimum score (profiles 0.85, AI {AI_THRESHOLD})"
+    )
+    listener.add_argument(
+        "--mode",
+        choices=rules.MODES,
+        help="With --ai, override saved alert filtering for this run",
     )
     listener.add_argument(
         "--watch",
@@ -189,9 +198,9 @@ def main(argv: list[str] | None = None) -> int:
         elif args.threshold is not None and not 0 < args.threshold <= 1:
             parser.error("Choose a threshold above 0 and at most 1.")
         elif args.ai:
-            listen_ai(args.threshold, args.watch, args.show_scores)
-        elif args.watch or args.show_scores:
-            parser.error("--watch and --show-scores require --ai.")
+            listen_ai(args.threshold, args.watch, args.show_scores, args.mode)
+        elif args.watch or args.show_scores or args.mode:
+            parser.error("--watch, --mode and --show-scores require --ai.")
         else:
             listen(args.threshold or 0.85)
     except (KeyboardInterrupt, EOFError):

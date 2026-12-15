@@ -73,6 +73,8 @@ def test_default_targets_and_scores(rig, capsys):
             [0.95, 0.8, 0, 0, 0],
             [0, 0.8, 0, 0, 0],
             [0, 0, 0.9, 0, 0],
+            [0, 0, 0.9, 0, 0],
+            [0, 0, 0, 0.7, 0],
             [0, 0, 0, 0.7, 0],
         ],
         "--show-scores",
@@ -87,7 +89,7 @@ def test_default_targets_and_scores(rig, capsys):
 def test_replace_targets_and_threshold(rig):
     alerts = run_ai(
         rig,
-        [[0.5, 1, 0, 0, 0], [0.75, 0, 0, 0, 0], [0, 0, 0, 0.8, 0]],
+        [[0.5, 1, 0, 0, 0], [0.75, 0, 0, 0, 0], [0, 0, 0, 0.8, 0], [0, 0, 0, 0.8, 0]],
         "--watch",
         "speech",
         "--watch",
@@ -98,11 +100,11 @@ def test_replace_targets_and_threshold(rig):
     assert alerts == ["Speech", "Knock"]
 
 
-def test_cooldown_expires(rig, monkeypatch):
+def test_instant_cooldown_expires(rig, monkeypatch):
     clock = Mock()
     clock.monotonic.side_effect = [10.0, 15.9, 16.0]
     monkeypatch.setattr(live, "time", clock)
-    assert run_ai(rig, [[0, 0, 0, 0.95, 0]] * 3) == ["Knock", "Knock"]
+    assert run_ai(rig, [[0, 0, 0, 0.95, 0]] * 3, "--mode", "instant") == ["Knock", "Knock"]
 
 
 def test_unknown_class_before_capture(rig, capsys):
@@ -156,27 +158,32 @@ def test_live_real_model_simulated_stereo_input(monkeypatch, capsys):
 @pytest.mark.skipif(os.getenv("OLLIE_TEST_YAMNET") != "1", reason="requires installed YAMNet")
 def test_live_alignment_matches_offline_model():
     model = live.Yamnet()
-    audio = np.random.default_rng(37).normal(0, 0.04, PATCH + 3 * STRIDE).astype("f")
+    # The offline graph advances 480 ms. Live scoring also checks the midpoint.
+    offline_step = 7680
+    assert STRIDE * 2 == offline_step
+    audio = np.random.default_rng(37).normal(0, 0.04, PATCH + 3 * offline_step).astype("f")
     expected, _ = model.infer(audio)
     actual = np.vstack(
         [
             model.infer(audio[start : start + PATCH])[0]
-            for start in range(0, 3 * STRIDE + 1, STRIDE)
+            for start in range(0, len(audio) - PATCH + 1, STRIDE)
         ]
     )
-    assert actual.shape == (4, 521)
+    assert actual.shape == (7, 521)
     # File inference can append a final partial patch padded with silence.
     # The live stream only emits complete patches.
-    np.testing.assert_allclose(actual, expected[:4], atol=1e-5)
+    np.testing.assert_allclose(actual[::2], expected[:4], atol=1e-5)
 
 
 def test_saved_rule_controls_live_detection(rig, monkeypatch, capsys):
     from ollie import rules
 
     engine, *_ = rig
-    rules.save({"Speech": rules.Rule(0.7, 10, False), "Knock": rules.Rule(0.4, 1, True)})
+    rules.save(
+        {"Speech": rules.Rule(0.7, 10, False), "Knock": rules.Rule(0.4, 1, True, "instant")}
+    )
     clock = Mock()
-    clock.monotonic.side_effect = [10, 11, 12, 13, 14, 15, 21]
+    clock.monotonic.side_effect = [10, 11, 12, 13, 14, 15, 21, 22]
     monkeypatch.setattr(live, "time", clock)
     alerts = run_ai(
         rig,
@@ -188,10 +195,25 @@ def test_saved_rule_controls_live_detection(rig, monkeypatch, capsys):
             [0, 0, 0, 0.5, 0],
             [0.9, 0, 0, 0, 0],
             [0.9, 0, 0, 0, 0],
+            [0.9, 0, 0, 0, 0],
         ],
     )
     assert alerts == ["Knock", "Knock"]
     output = capsys.readouterr().out
     assert output.count("Detected Speech") == 2
     assert "Detected Doorbell" not in output
-    assert engine.infer.call_count == 7
+    assert engine.infer.call_count == 8
+
+
+def test_live_capture_gap_does_not_confirm(rig):
+    engine, _, stream, alert = rig
+    engine.infer.return_value = (np.array([[0, 0, 0, 0.9, 0]], dtype="f"), None)
+    stream.read.side_effect = [
+        (np.zeros((PATCH, 1), "f"), False),
+        (np.zeros((STRIDE, 1), "f"), True),
+        (np.zeros((PATCH, 1), "f"), False),
+        KeyboardInterrupt(),
+    ]
+    assert cli.main(["listen", "--ai"]) == 130
+    assert engine.infer.call_count == 2
+    alert.assert_not_called()

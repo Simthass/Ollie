@@ -12,6 +12,7 @@ from .catalog import watch_indices
 DEFAULT_WATCH = ("Doorbell", "Ding-dong", "Knock")
 AI_THRESHOLD = 0.35
 COOLDOWN = 6.0
+MODES = ("balanced", "strict", "instant")
 
 
 @dataclass(frozen=True)
@@ -19,12 +20,15 @@ class Rule:
     threshold: float = AI_THRESHOLD
     cooldown: float = COOLDOWN
     desktop: bool = True
+    mode: str = "balanced"
 
     def __post_init__(self) -> None:
         if type(self.threshold) not in (int, float) or not 0 < self.threshold <= 1:
             raise ValueError("Threshold must be above 0 and at most 1.")
         if type(self.cooldown) not in (int, float) or not 0 <= self.cooldown <= 86400:
             raise ValueError("Cooldown must be between 0 and 86400 seconds.")
+        if self.mode not in MODES:
+            raise ValueError("Choose balanced, strict or instant mode.")
         if not isinstance(self.desktop, bool):
             raise ValueError("Desktop must be true or false.")
 
@@ -86,7 +90,10 @@ def update(
 
 
 def resolve(
-    labels: Sequence[str], watch: Sequence[str], threshold: float | None
+    labels: Sequence[str],
+    watch: Sequence[str],
+    threshold: float | None,
+    mode: str | None = None,
 ) -> dict[int, Rule]:
     """Explicit options apply for this run only. Preserve other per-sound settings."""
     saved = load(labels)
@@ -95,5 +102,7 @@ def resolve(
     result = {}
     for index in watch_indices(labels, watch or list(saved)):
         rule = saved.get(labels[index], Rule())
-        result[index] = rule if threshold is None else replace(rule, threshold=threshold)
+        if threshold is not None:
+            rule = replace(rule, threshold=threshold)
+        result[index] = rule if mode is None else replace(rule, mode=mode)
     return result

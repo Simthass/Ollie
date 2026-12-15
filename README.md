@@ -65,10 +65,34 @@ ollie listen --ai --watch Doorbell --watch Knock --threshold 0.25
   sounds can trigger alerts. Scores are model outputs, not accuracy percentages.
 - The default AI threshold is 0.35. Lower it to detect weaker matches at the cost
   of more false alerts. Ordinary `ollie listen` still uses saved profiles at 0.85.
-- The first window spans 975 ms. Subsequent results arrive every 480 ms under
-  normal load. The highest eligible label triggers a terminal and desktop alert,
-  with a six-second cooldown per label by default. If the desktop queue fills, the terminal
-  still shows alerts. Input gaps reset the window.
+- Live AI scores a 975 ms window every 240 ms, twice the previous inference
+  rate. The strongest eligible label wins each window. If the desktop queue
+  fills, the terminal still shows alerts.
+
+### Filter AI alerts
+
+Existing rules use `balanced` unless you choose another mode. Test a mode
+temporarily, or save a different mode for each sound.
+
+```bash
+ollie listen --ai --mode strict --show-scores
+ollie rules set Knock --mode balanced
+ollie rules set Speech --mode strict --cooldown 15
+ollie rules list
+```
+
+| Mode | When Ollie alerts |
+| --- | --- |
+| `balanced` | Two adjacent scores support the same sound. One must reach the threshold, both must reach half of it, and their average must reach 80% of it. |
+| `strict` | Two consecutive scores both reach the threshold. This may miss brief sounds. |
+| `instant` | A single score reaches the threshold. An ongoing sound can alert again after cooldown. |
+
+Balanced and strict modes add one window step (240 ms) for confirmation.
+The alert shows the higher of the two scores. Each label stays suppressed until
+two consecutive scores fall below half its threshold. After the cooldown also
+expires, fresh evidence can trigger a new alert. This stops sustained sounds
+from alerting repeatedly. A capture gap clears the evidence and keeps cooldowns.
+The filters only affect live AI alerts. File scores and custom profiles are unchanged.
 
 ### Search sounds and save AI alerts
 
@@ -96,13 +120,14 @@ ollie listen --ai
 - `set` adds sounds or updates only the fields supplied. Group edits apply to
   each label in the group. Quote exact names that include spaces or commas.
 - Thresholds are above 0 and at most 1. Cooldown is in seconds (0–86400).
-  Zero allows an alert every window. Terminal output remains enabled.
+  Zero removes the timer. Balanced and strict modes still suppress ongoing sounds.
 - `ollie rules remove @pets` removes the group, including Bark. Removing the
   last sound leaves an empty list. Use `ollie rules reset` to delete all saved
   AI settings and restore Doorbell, Ding-dong and Knock.
 - `ollie listen --ai --watch @doors --threshold 0.4` temporarily selects the doors
   group and overrides all thresholds for that run. Saved cooldowns and desktop
-  preferences still apply to matching labels. Unconfigured sounds use defaults.
+  preferences still apply to matching labels. A temporary `--mode` also leaves
+  saved rules untouched. Unconfigured sounds use defaults.
 
 Settings live in `$XDG_CONFIG_HOME/ollie/rules.json`, normally
 `~/.config/ollie/rules.json`. They never modify custom recordings or profiles.
