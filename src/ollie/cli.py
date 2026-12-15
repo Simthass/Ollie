@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import catalog, models, profiles, rules
+from . import catalog, models, personal, profiles, rules
 from .audio import microphone, notify
 from .detection import HOP, RATE, SAMPLES, WINDOW, features, match
 from .live import listen_ai
@@ -17,22 +17,40 @@ from .rules import AI_THRESHOLD, COOLDOWN
 from .yamnet import Yamnet, load_labels
 
 
-def learn(name: str) -> None:
-    profiles.validate_name(name)
-    examples = []
-    while len(examples) < SAMPLES:
-        input(f"Sample {len(examples) + 1}/{SAMPLES} — press Enter and wait for 'Now'. ")
+def record(number: int) -> np.ndarray:
+    while True:
+        input(f"Sample {number}/{SAMPLES} — press Enter and wait for 'Now'. ")
         with microphone() as stream:
             stream.read(HOP)
             print("Now! Make the sound once within two seconds.", flush=True)
             data, overflow = stream.read(WINDOW)
-        vector = features(data[:, 0])
-        if overflow or vector is None:
-            print("Audio dropped or too quiet. Try again.")
+        if not overflow:
+            return data[:, 0]
+        print("Audio dropped. Try again.")
+
+
+def learn(name: str, *, use_personal: bool = False, files: list[Path] | None = None) -> None:
+    profiles.validate_name(name)
+    if files and len({path.resolve() for path in files}) != SAMPLES:
+        raise ValueError(f"Choose {SAMPLES} different WAV recordings.")
+    engine = Yamnet() if use_personal else None
+    examples = []
+    while len(examples) < SAMPLES:
+        i = len(examples)
+        samples = read_clip(files[i]) if files else record(i + 1)
+        vector = personal.example(engine, samples) if engine is not None else features(samples)
+        if vector is None:
+            if files:
+                raise ValueError(f"Too quiet to learn from {files[i]}.")
+            print("Too quiet. Try again.")
             continue
         examples.append(vector)
-    profiles.save(name, np.stack(examples))
-    print(f"Learned {name}. Run ollie listen to start.")
+    if use_personal:
+        personal.save(name, np.stack(examples))
+    else:
+        profiles.save(name, np.stack(examples))
+    flag = " --personal" if use_personal else ""
+    print(f"Learned {name}. Run ollie listen{flag} to start.")
 
 
 def listen(threshold: float) -> None:
@@ -149,18 +167,29 @@ def main(argv: list[str] | None = None) -> int:
     )
     commands = parser.add_subparsers(dest="command", required=True)
     add_preferences(commands)
-    commands.add_parser("learn", help="Create or replace a sound profile").add_argument("name")
-    listener = commands.add_parser("listen", help="Monitor learned sounds or use YAMNet")
-    listener.add_argument(
-        "--ai", action="store_true", help="Use offline YAMNet without profiles"
+    learner = commands.add_parser("learn", help="Create or replace a sound profile")
+    learner.add_argument("name")
+    learner.add_argument(
+        "--files",
+        nargs=SAMPLES,
+        type=Path,
+        metavar="WAV",
+        help="With --personal, learn from three separate WAV files",
     )
+    listener = commands.add_parser("listen", help="Monitor learned sounds or use YAMNet")
+    listener.add_argument("--ai", action="store_true", help="Monitor built-in YAMNet labels")
     listener.add_argument(
         "--threshold", type=float, help=f"Minimum score (profiles 0.85, AI {AI_THRESHOLD})"
     )
     listener.add_argument(
+        "--similarity",
+        type=float,
+        help=f"Personal match cutoff (default {personal.SIMILARITY})",
+    )
+    listener.add_argument(
         "--mode",
         choices=rules.MODES,
-        help="With --ai, override saved alert filtering for this run",
+        help="Override alert filtering for --ai or --personal",
     )
     listener.add_argument(
         "--watch",
@@ -172,20 +201,26 @@ def main(argv: list[str] | None = None) -> int:
     listener.add_argument(
         "--show-scores",
         action="store_true",
-        help="With --ai, print the top 3 scores per window",
+        help="Print the top 3 scores per window for each enabled model output",
     )
     listener.add_argument(
         "--max-alerts",
         type=int,
         choices=range(1, 11),
-        help="With --ai, report up to this many sounds per window (default 3)",
+        help="With --ai or --personal, limit alerts per window (default 3)",
     )
-    commands.add_parser("list", help="List saved profiles without opening the microphone")
+    listing = commands.add_parser("list", help="List saved profiles")
+    forget = commands.add_parser("forget", help="Delete one saved profile")
+    forget.add_argument("name")
     model = commands.add_parser("model", help="Manage local YAMNet files")
     model.add_argument("action", choices=["install", "status", "verify", "remove"])
     classify = commands.add_parser("classify", help="Score a mono or stereo PCM WAV offline")
     classify.add_argument("path", type=Path)
     classify.add_argument("--top", type=int, choices=range(1, 11), default=5)
+    for command in (learner, listener, listing, forget, classify):
+        command.add_argument(
+            "--personal", action="store_true", help="Use personal YAMNet embedding profiles"
+        )
     for command in (classify, listener):
         command.add_argument(
             "--denoise",
@@ -204,15 +239,32 @@ def main(argv: list[str] | None = None) -> int:
             samples = read_clip(args.path)
             if args.denoise:
                 samples = denoise(samples)
-            for label, score in Yamnet().classify(samples, args.top):
+            if args.personal:
+                results = personal.Matcher().classify(Yamnet(), samples, args.top)
+            else:
+                results = Yamnet().classify(samples, args.top)
+            for label, score in results:
                 print(f"{score:.4f}  {label}")
         elif args.command == "learn":
-            learn(args.name)
+            if args.files and not args.personal:
+                parser.error("Use --personal with --files.")
+            learn(args.name, use_personal=args.personal, files=args.files)
         elif args.command == "list":
-            print("\n".join(profiles.load()) or "No profiles yet.")
+            print("\n".join(profiles.load(personal=args.personal)) or "No profiles yet.")
+        elif args.command == "forget":
+            profiles.forget(args.name, personal=args.personal)
+            print(f"Removed {args.name}.")
         elif args.threshold is not None and not 0 < args.threshold <= 1:
             parser.error("Choose a threshold above 0 and at most 1.")
-        elif args.ai:
+        elif args.similarity is not None and (
+            not args.personal or not 0 < args.similarity <= 1
+        ):
+            parser.error("Use --personal and choose a similarity above 0 and at most 1.")
+        elif args.personal and not args.ai and (args.watch or args.threshold is not None):
+            parser.error(
+                "Use --ai for --watch or --threshold. Personal sounds use --similarity."
+            )
+        elif args.ai or args.personal:
             listen_ai(
                 args.threshold,
                 args.watch,
@@ -220,9 +272,11 @@ def main(argv: list[str] | None = None) -> int:
                 args.mode,
                 reduce_noise=args.denoise,
                 max_alerts=args.max_alerts or 3,
+                use_builtin=args.ai,
+                similarity=(args.similarity or personal.SIMILARITY) if args.personal else None,
             )
         elif args.watch or args.show_scores or args.mode or args.denoise or args.max_alerts:
-            parser.error("Use --ai for watch, mode, scores, denoising and alert limits.")
+            parser.error("Use --ai for watch or --ai/--personal for AI options.")
         else:
             listen(args.threshold or 0.85)
     except (KeyboardInterrupt, EOFError):

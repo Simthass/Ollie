@@ -11,6 +11,11 @@ from .preprocessing import read_clip as read_clip
 
 CLASSES = 521
 EMBEDDING_SIZE = 1024
+# 96 spectrogram frames with 160-sample spacing and a 400-sample analysis window.
+# Use a single complete YAMNet patch so no padded frame biases a live score.
+PATCH = 95 * 160 + 400
+# Half the offline patch stride gives brief sounds another chance at confirmation.
+STRIDE = 24 * 160
 
 
 def _labels(data: bytes) -> tuple[str, ...]:

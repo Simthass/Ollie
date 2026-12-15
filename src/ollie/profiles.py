@@ -7,7 +7,9 @@ from tempfile import NamedTemporaryFile
 
 import numpy as np
 
-from .detection import PROFILE_SHAPE
+from . import models
+from .detection import PROFILE_SHAPE, SAMPLES
+from .yamnet import EMBEDDING_SIZE
 
 
 def directory() -> Path:
@@ -20,9 +22,24 @@ def validate_name(name: str) -> None:
         raise ValueError("Use 1–48 letters, numbers, spaces, hyphens or underscores.")
 
 
-def validate(data: np.ndarray, name: str) -> None:
+def _folder(personal: bool) -> Path:
+    # Embeddings from different model revisions may use different coordinates.
+    return directory() / f"yamnet-{models.REVISION}" if personal else directory()
+
+
+def forget(name: str, *, personal: bool) -> None:
+    validate_name(name)
+    try:
+        (_folder(personal) / f"{name}.npy").unlink()
+    except FileNotFoundError as exc:
+        raise ValueError(f"No such profile: {name}.") from exc
+
+
+def validate(data: np.ndarray, name: str, *, personal: bool = False) -> None:
+    shape = (SAMPLES, EMBEDDING_SIZE) if personal else PROFILE_SHAPE
     if (
-        data.shape != PROFILE_SHAPE
+        not isinstance(data, np.ndarray)
+        or data.shape != shape
         or data.dtype.kind != "f"
         or not np.isfinite(data).all()
         or not np.allclose(np.linalg.norm(data, axis=1), 1.0)
@@ -30,10 +47,10 @@ def validate(data: np.ndarray, name: str) -> None:
         raise ValueError(f"Invalid profile for {name}. Record it again.")
 
 
-def save(name: str, examples: np.ndarray) -> None:
+def save(name: str, examples: np.ndarray, *, personal: bool = False) -> None:
     validate_name(name)
-    validate(examples, name)
-    folder = directory()
+    validate(examples, name, personal=personal)
+    folder = _folder(personal)
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=folder, delete=False) as stream:
         temp = Path(stream.name)
@@ -45,11 +62,14 @@ def save(name: str, examples: np.ndarray) -> None:
             temp.unlink(missing_ok=True)
 
 
-def load() -> dict[str, np.ndarray]:
+def load(*, personal: bool = False) -> dict[str, np.ndarray]:
     profiles = {}
-    for path in sorted(directory().glob("*.npy")):
+    for path in sorted(_folder(personal).glob("*.npy")):
         validate_name(path.stem)
-        data = np.load(path, allow_pickle=False)
-        validate(data, path.stem)
+        try:
+            data = np.load(path, allow_pickle=False)
+        except (ValueError, EOFError) as exc:
+            raise ValueError(f"Invalid profile for {path.stem}. Record it again.") from exc
+        validate(data, path.stem, personal=personal)
         profiles[path.stem] = data
     return profiles

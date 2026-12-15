@@ -7,18 +7,12 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from . import rules
+from . import personal, rules
 from .audio import desktop_alert, microphone
 from .filtering import AlertFilter
 from .noise import denoise
 from .preprocessing import MicrophoneReader
-from .yamnet import Yamnet
-
-# 96 spectrogram frames with 160-sample spacing and a 400-sample analysis window.
-# Use a single complete YAMNet patch so no padded frame biases a live score.
-PATCH = 95 * 160 + 400
-# Half the offline patch stride gives brief sounds another chance at confirmation.
-STRIDE = 24 * 160
+from .yamnet import PATCH, STRIDE, Yamnet
 
 
 def windows(
@@ -46,27 +40,43 @@ def listen_ai(
     *,
     reduce_noise: bool = False,
     max_alerts: int = 3,
+    use_builtin: bool = True,
+    similarity: float | None = None,
 ) -> None:
+    matcher = personal.Matcher() if similarity is not None else None
     engine = Yamnet()
-    settings = rules.resolve(engine.labels, watch, threshold, mode)
-    print("YAMNet watching", ", ".join(engine.labels[i] for i in settings), flush=True)
+    labels = tuple(engine.labels) if use_builtin else ()
+    offset = len(labels)
+    settings = {}
+    if use_builtin:
+        settings = rules.resolve(labels, watch, threshold, mode)
+    if matcher is not None:
+        labels += tuple(f"Personal · {name}" for name in matcher.names)
+        rule = rules.Rule(threshold=similarity, mode=mode or "balanced")
+        settings.update(dict.fromkeys(range(offset, len(labels)), rule))
+    print("YAMNet watching", ", ".join(labels[i] for i in settings), flush=True)
     alerts = AlertFilter(settings)
     # A slow notification daemon must not stall capture or grow an unbounded queue.
     pending = deque()
     with ThreadPoolExecutor(max_workers=1) as worker, microphone() as stream:
         for patch in windows(stream, alerts.reset_evidence):
-            scores, _ = engine.infer(denoise(patch) if reduce_noise else patch)
-            frame = scores[0]
+            audio = denoise(patch) if reduce_noise else patch
+            scores, embeddings = engine.infer(audio)
+            frame = scores[0, :offset]
+            if matcher is not None:
+                frame = np.concatenate((frame, matcher.scores(audio, embeddings[0])))
             if show_scores:
-                top = np.argsort(-frame)[:3]
-                print(" | ".join(f"{engine.labels[i]} {frame[i]:.3f}" for i in top), flush=True)
+                top = list(np.argsort(-frame[:offset])[:3])
+                top.extend(offset + np.argsort(-frame[offset:])[:3])
+                print(" | ".join(f"{labels[i]} {frame[i]:.3f}" for i in top), flush=True)
             events = alerts.process_many(frame, time.monotonic(), limit=max_alerts)
             if not events:
                 continue
             desktop = []
             for index, peak in events:
-                name = engine.labels[index]
-                print(f"Detected {name} • YAMNet score {peak:.3f}", flush=True)
+                name = labels[index]
+                metric = "YAMNet score" if index < offset else "similarity"
+                print(f"Detected {name} • {metric} {peak:.3f}", flush=True)
                 if settings[index].desktop:
                     desktop.append(name)
             while pending and pending[0].done():

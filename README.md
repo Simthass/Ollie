@@ -48,6 +48,44 @@ ollie model verify
 ollie listen --ai
 ```
 
+### Teach YAMNet a personal sound
+
+After installing the model, choose a short sound that you can repeat clearly.
+Make it once after each of the three “Now!” prompts, then try it again while listening.
+
+```bash
+ollie learn "Front door" --personal
+ollie list --personal
+ollie listen --personal --show-scores
+```
+
+Press Ctrl+C to stop. To check recorded examples, use three different WAVs for
+learning and a fourth one for testing. Keep the target louder than other sounds.
+
+```bash
+ollie learn "Front door" --personal --files one.wav two.wav three.wav
+ollie classify test.wav --personal
+ollie listen --ai --personal --watch Knock --similarity 0.85
+```
+
+Ollie saves a normalized 1,024-value YAMNet embedding from the loudest 975 ms
+of each example. It rejects quiet or inconsistent examples before replacing a
+profile. The model stays unchanged. Profiles live in a separate folder for
+each model revision. Original profiles still work with plain `ollie listen`.
+Use `ollie forget "Front door" --personal` to delete just the personal profile.
+Restart the listener after changing profiles.
+
+- Each window gets the median cosine similarity to the three examples.
+  At least two must match to reach the cutoff. Similar sounds can trigger the
+  same alert even when they come from different sources.
+- File classification reports the highest similarity for each profile.
+  Live alerts also use the selected filter mode and a six-second cooldown.
+  Try raising `--similarity` from 0.80 if you hear too many false alerts.
+- Combine `--ai` and `--personal` to score both in one inference per window.
+  Saved rules, `--watch` and `--threshold` apply to built-in labels only.
+  `--show-scores` shows up to three results per group. Both groups share
+  `--max-alerts`, ranked by raw score even though the scales differ.
+
 ### Live AI alerts
 
 By default, `ollie listen --ai` watches for Doorbell, Ding-dong and Knock.
@@ -195,7 +233,7 @@ silence test. `ollie model remove` deletes this version's model and labels only.
   native rate in mono or stereo and convert continuously to 16 kHz mono.
 - Reset resampling history on dropped input so audio across a gap isn't joined.
 
-In learned profile mode, Ollie takes these steps.
+Without the optional model, Ollie takes these steps.
 
 - Measure frequency patterns in four intervals after a sound begins.
 - Compare a two-second rolling window with three examples every 200 ms.
@@ -203,7 +241,7 @@ In learned profile mode, Ollie takes these steps.
 
 The microphone opens only during recording and listening. Ollie keeps raw audio in memory
 and writes only feature arrays under `$XDG_DATA_HOME/ollie/profiles` (default
-`~/.local/share/ollie/profiles`). Remove a profile's .npy file while stopped to forget it.
+`~/.local/share/ollie/profiles`). Use `ollie forget doorbell` to remove an original profile.
 After installation, classification and listening work offline.
 
 ## Development
