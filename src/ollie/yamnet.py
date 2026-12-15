@@ -47,8 +47,11 @@ class Yamnet:
             ) from exc
 
         try:
+            ort.disable_telemetry_events()
             options = ort.SessionOptions()
             options.intra_op_num_threads = 2
+            # The listener waits 240 ms between windows. Let the worker sleep while idle.
+            options.add_session_config_entry("session.intra_op.allow_spinning", "0")
             self.session = ort.InferenceSession(
                 graph, sess_options=options, providers=["CPUExecutionProvider"]
             )

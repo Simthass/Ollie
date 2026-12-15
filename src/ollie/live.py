@@ -32,6 +32,23 @@ def windows(
         yield patch
 
 
+def score_window(
+    engine: Yamnet,
+    patch: np.ndarray,
+    *,
+    use_builtin: bool,
+    matcher: personal.Matcher | None,
+    reduce_noise: bool,
+) -> np.ndarray:
+    """Share preprocessing and both model outputs between listening and replay."""
+    audio = denoise(patch) if reduce_noise else patch
+    scores, embeddings = engine.infer(audio)
+    if matcher is None:
+        return scores[0]
+    similarities = matcher.scores(audio, embeddings[0])
+    return np.concatenate((scores[0], similarities)) if use_builtin else similarities
+
+
 def listen_ai(
     threshold: float | None,
     watch: Sequence[str],
@@ -60,11 +77,13 @@ def listen_ai(
     pending = deque()
     with ThreadPoolExecutor(max_workers=1) as worker, microphone() as stream:
         for patch in windows(stream, alerts.reset_evidence):
-            audio = denoise(patch) if reduce_noise else patch
-            scores, embeddings = engine.infer(audio)
-            frame = scores[0, :offset]
-            if matcher is not None:
-                frame = np.concatenate((frame, matcher.scores(audio, embeddings[0])))
+            frame = score_window(
+                engine,
+                patch,
+                use_builtin=use_builtin,
+                matcher=matcher,
+                reduce_noise=reduce_noise,
+            )
             if show_scores:
                 top = list(np.argsort(-frame[:offset])[:3])
                 top.extend(offset + np.argsort(-frame[offset:])[:3])

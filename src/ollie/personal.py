@@ -42,6 +42,30 @@ def save(name: str, examples: np.ndarray) -> None:
     profiles.save(name, examples, personal=True)
 
 
+def _file_embeddings(
+    engine: Yamnet, samples: np.ndarray
+) -> Iterator[tuple[np.ndarray, np.ndarray]]:
+    """Batch even and odd windows separately for peak scoring, where order is irrelevant."""
+    if len(samples) < PATCH:
+        samples = np.pad(samples, (0, PATCH - len(samples)))
+    last = len(samples) - PATCH
+    # YAMNet advances twice as far as the listener. Bound the size of each call
+    # and use only complete frames, ignoring any extra padding from the graph.
+    step = STRIDE * 2
+    for offset in (0, STRIDE):
+        starts = range(offset, last + 1, step)
+        for i in range(0, len(starts), 10):
+            group = starts[i : i + 10]
+            _, embeddings = engine.infer(samples[group[0] : group[-1] + PATCH])
+            if len(embeddings) < len(group):
+                raise RuntimeError("Missing YAMNet frames.")
+            for j, start in enumerate(group):
+                yield samples[start : start + PATCH], embeddings[j]
+    if last % STRIDE:
+        patch = samples[last:]
+        yield patch, engine.infer(patch)[1][0]
+
+
 class Matcher:
     def __init__(self) -> None:
         known = profiles.load(personal=True)
@@ -62,7 +86,6 @@ class Matcher:
         self, engine: Yamnet, samples: np.ndarray, top: int
     ) -> list[tuple[str, float]]:
         peaks = np.zeros(len(self.names), dtype=np.float32)
-        for patch in patches(samples):
-            _, embeddings = engine.infer(patch)
-            np.maximum(peaks, self.scores(patch, embeddings[0]), out=peaks)
+        for patch, embedding in _file_embeddings(engine, samples):
+            np.maximum(peaks, self.scores(patch, embedding), out=peaks)
         return [(self.names[i], float(peaks[i])) for i in np.argsort(-peaks)[:top]]

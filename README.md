@@ -86,6 +86,53 @@ Restart the listener after changing profiles.
   `--show-scores` shows up to three results per group. Both groups share
   `--max-alerts`, ranked by raw score even though the scales differ.
 
+### Measure speed and recognition
+
+After model installation, run a local CPU benchmark. Neither command in this
+section opens the microphone or sends desktop alerts.
+
+```bash
+ollie benchmark
+ollie benchmark --windows 50 --json
+```
+
+After three warm-up calls Ollie feeds synthetic audio to YAMNet every 240 ms.
+The default 20 windows take about five seconds. Median and p95 describe
+inference time. The over-budget count shows calls longer than the 240 ms step.
+Process CPU time per window includes worker activity between calls. Ollie lets
+the runtime worker sleep between windows. Capture, optional denoising, profile
+matching and desktop delivery are outside this benchmark.
+
+To evaluate recognition, make a folder for each class of examples.
+
+```bash
+mkdir -p ~/ollie-check/{positive,negative}
+```
+
+Put new PCM WAVs containing your target in `positive/` and unrelated sounds
+such as typing, other chimes and room noise in `negative/`. Use at least one
+distinct clip in each folder. Keep learning recordings separate. Use clips
+of 2–30 seconds with a little room before and after the sound.
+
+```bash
+ollie evaluate Knock ~/ollie-check
+ollie evaluate Knock ~/ollie-check --threshold 0.45 --mode strict --denoise
+ollie evaluate "Front door" ~/ollie-check --personal --similarity 0.8 --json
+```
+
+Each clip starts a fresh listener filter for one target. Ollie uses complete
+975 ms windows, advancing 240 ms each time. Balanced and strict need at least
+1.215 seconds. Instant needs 0.975 seconds. Any confirmed alert counts once
+per clip. Built-in targets use their saved rule unless overridden. Personal
+targets default to balanced at 0.80. No preferences are changed.
+
+Review missed filenames and false alerts alongside the scores. Recall is the
+share of positive clips detected. Precision is the share of alerted clips
+that contained the target (undefined if there are no alerts). F1 balances
+precision and recall. The false positive rate is the share of negative clips
+that triggered an alert. Accuracy counts all correct decisions. Use separate
+recordings to check any cutoff chosen with these results.
+
 ### Live AI alerts
 
 By default, `ollie listen --ai` watches for Doorbell, Ding-dong and Knock.

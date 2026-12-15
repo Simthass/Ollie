@@ -101,6 +101,14 @@ def engine(assets, monkeypatch):
     return yamnet.Yamnet()
 
 
+def test_runtime_disables_telemetry_and_worker_spinning(engine):
+    runtime = sys.modules["onnxruntime"]
+    runtime.disable_telemetry_events.assert_called_once_with()
+    runtime.SessionOptions.return_value.add_session_config_entry.assert_called_once_with(
+        "session.intra_op.allow_spinning", "0"
+    )
+
+
 def test_rank_mean_and_preserve_csv_commas(engine):
     scores = np.zeros((2, 521))
     scores[:, 4] = [0.9, 0]

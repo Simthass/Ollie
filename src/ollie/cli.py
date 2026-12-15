@@ -1,13 +1,14 @@
 """Command-line entry point for Ollie."""
 
 import argparse
+import json
 import time
 from importlib.metadata import version
 from pathlib import Path
 
 import numpy as np
 
-from . import catalog, models, personal, profiles, rules
+from . import catalog, evaluation, models, personal, profiles, rules
 from .audio import microphone, notify
 from .detection import HOP, RATE, SAMPLES, WINDOW, features, match
 from .live import listen_ai
@@ -160,6 +161,65 @@ def manage_rules(args) -> None:
         )
 
 
+def add_measurements(commands):
+    bench = commands.add_parser("benchmark", help="Measure CPU inference at live cadence")
+    bench.add_argument("--windows", type=int, default=20, help="5–250 windows (default 20)")
+    check = commands.add_parser("evaluate", help="Replay positive and negative WAV clips")
+    check.add_argument("sound", help="One built-in label or a personal profile name")
+    check.add_argument("directory", type=Path, help="Folder containing positive/ and negative/")
+    check.add_argument("--mode", choices=rules.MODES)
+    check.add_argument("--threshold", type=float, help="Override the built-in label threshold")
+    check.add_argument("--similarity", type=float, help="Override personal similarity cutoff")
+    for command in (bench, check):
+        command.add_argument(
+            "--json", action="store_true", help="Print machine-readable results"
+        )
+    return check
+
+
+def measure(args) -> None:
+    if args.command == "benchmark":
+        result = evaluation.benchmark(args.windows)
+        if args.json:
+            print(json.dumps(result))
+            return
+        print(f"{result['windows']} windows at {result['period_ms']:g} ms intervals")
+        print(f"Inference median {result['median_ms']:.2f} ms • p95 {result['p95_ms']:.2f} ms")
+        print(
+            f"Process CPU {result['cpu_ms_per_window']:.2f} ms/window • "
+            f"{result['over_budget']} over budget"
+        )
+        return
+
+    if args.personal and args.threshold is not None:
+        raise ValueError("Use --similarity with personal profiles.")
+    if not args.personal and args.similarity is not None:
+        raise ValueError("Use --threshold with built-in labels.")
+    result = evaluation.evaluate(
+        args.sound,
+        args.directory,
+        use_personal=args.personal,
+        threshold=args.similarity if args.personal else args.threshold,
+        mode=args.mode,
+        reduce_noise=args.denoise,
+    )
+    if args.json:
+        print(json.dumps(result))
+        return
+    print(
+        f"{result['target']} • {result['clips']} clips • {result['mode']} • "
+        f"cutoff {result['threshold']:g}"
+    )
+    print("  ".join(f"{key.upper()} {result[key]}" for key in ("tp", "fp", "fn", "tn")))
+    for key in ("accuracy", "precision", "recall", "f1", "false_positive_rate"):
+        value = result[key]
+        display = "N/A" if value is None else f"{value:.1%}"
+        print(f"{key.replace('_', ' ').capitalize():<21} {display}")
+    for key in ("missed", "false_alerts"):
+        for name in result[key]:
+            print(f"{key.replace('_', ' ').capitalize()} • {name}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="ollie", description="Local sound alerts for Linux")
     parser.add_argument(
@@ -167,6 +227,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     commands = parser.add_subparsers(dest="command", required=True)
     add_preferences(commands)
+    check = add_measurements(commands)
     learner = commands.add_parser("learn", help="Create or replace a sound profile")
     learner.add_argument("name")
     learner.add_argument(
@@ -217,11 +278,11 @@ def main(argv: list[str] | None = None) -> int:
     classify = commands.add_parser("classify", help="Score a mono or stereo PCM WAV offline")
     classify.add_argument("path", type=Path)
     classify.add_argument("--top", type=int, choices=range(1, 11), default=5)
-    for command in (learner, listener, listing, forget, classify):
+    for command in (learner, listener, listing, forget, classify, check):
         command.add_argument(
             "--personal", action="store_true", help="Use personal YAMNet embedding profiles"
         )
-    for command in (classify, listener):
+    for command in (classify, listener, check):
         command.add_argument(
             "--denoise",
             action="store_true",
@@ -229,7 +290,9 @@ def main(argv: list[str] | None = None) -> int:
         )
     args = parser.parse_args(argv)
     try:
-        if args.command == "sounds":
+        if args.command in ("benchmark", "evaluate"):
+            measure(args)
+        elif args.command == "sounds":
             show_sounds(args)
         elif args.command == "rules":
             manage_rules(args)
