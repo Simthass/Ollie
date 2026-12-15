@@ -54,7 +54,7 @@ class _Evidence:
 
 
 class AlertFilter:
-    """Select one eligible sound per window. Only the winner starts a cooldown."""
+    """Track watched labels independently and rank confirmed events by peak score."""
 
     def __init__(self, settings: dict[int, Rule]):
         self.settings = settings
@@ -66,15 +66,28 @@ class AlertFilter:
             self.state[index] = _Evidence(next_allowed=state.next_allowed)
 
     def process(self, scores: np.ndarray, now: float) -> tuple[int, float] | None:
-        best = None
+        """Preserve the single-label interface for existing callers."""
+        events = self.process_many(scores, now, limit=1)
+        return events[0] if events else None
+
+    def process_many(
+        self, scores: np.ndarray, now: float, *, limit: int = 3
+    ) -> list[tuple[int, float]]:
+        """Update every label once and only start cooldowns for reported labels."""
+        if not 1 <= limit <= 10:
+            raise ValueError("Choose between 1 and 10 alerts per window.")
+        candidates = []
         for index, rule in self.settings.items():
             peak = self.state[index].observe(float(scores[index]), rule, now)
-            if peak is not None and (best is None or peak > best[1]):
-                best = index, peak
-        if best is not None:
-            winner, _ = best
-            rule = self.settings[winner]
-            state = self.state[winner]
+            if peak is not None:
+                candidates.append((index, peak))
+
+        # Stable sorting preserves watch order for tied scores.
+        candidates.sort(key=lambda event: event[1], reverse=True)
+        selected = candidates[:limit]
+        for index, _ in selected:
+            rule = self.settings[index]
+            state = self.state[index]
             state.next_allowed = now + rule.cooldown
             state.active = rule.mode != "instant"
-        return best
+        return selected

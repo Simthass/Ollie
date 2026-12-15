@@ -121,3 +121,34 @@ def test_reject_invalid_mode_flags(args):
     with pytest.raises(SystemExit) as err:
         cli.main(args)
     assert err.value.code == 2
+
+
+def test_overlap_sorted_and_limit_preserves_remaining_candidates():
+    gate = AlertFilter({i: Rule() for i in range(4)})
+    scores = np.array([0.6, 0.8, 0.9, 0.8])
+    assert gate.process_many(scores, 0) == []
+    assert gate.process_many(scores, 0.24) == [(2, 0.9), (1, 0.8), (3, 0.8)]
+    assert gate.process_many(scores, 0.48) == [(0, 0.6)]
+    assert gate.process_many(scores, 0.72) == []
+
+
+def test_overlap_independent_cooldowns_and_thresholds():
+    gate = AlertFilter(
+        {
+            0: Rule(mode="instant", cooldown=2),
+            1: Rule(mode="instant", cooldown=4),
+            2: Rule(mode="instant", threshold=0.9),
+        }
+    )
+    scores = np.array([0.7, 0.8, 0.85])
+    assert gate.process_many(scores, 0) == [(1, 0.8), (0, 0.7)]
+    assert gate.process_many(scores, 2) == [(0, 0.7)]
+    assert gate.process_many(scores, 4) == [(1, 0.8), (0, 0.7)]
+
+
+@pytest.mark.parametrize("limit", [0, 11])
+def test_invalid_limit_never_consumes_a_frame(limit):
+    gate = AlertFilter({0: Rule()})
+    with pytest.raises(ValueError):
+        gate.process_many(np.ones(1), 0, limit=limit)
+    assert gate.process_many(np.ones(1), 0.24) == []

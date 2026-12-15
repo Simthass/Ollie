@@ -217,3 +217,47 @@ def test_live_capture_gap_does_not_confirm(rig):
     assert cli.main(["listen", "--ai"]) == 130
     assert engine.infer.call_count == 2
     alert.assert_not_called()
+
+
+def test_concurrent_alerts_group_desktop_and_respect_muted_labels(rig, capsys):
+    from ollie import rules
+
+    rules.save(
+        {"Doorbell": rules.Rule(), "Knock": rules.Rule(), "Speech": rules.Rule(desktop=False)}
+    )
+    alerts = run_ai(rig, [[0.8, 0.7, 0, 0.9, 0]] * 3)
+    assert alerts == ["Knock · Doorbell"]
+    output = capsys.readouterr().out
+    assert output.count("Detected Speech") == 1
+    assert output.count("Detected Knock") == 1
+    assert output.count("Detected Doorbell") == 1
+
+
+def test_limit_one_preserves_previous_winner(rig):
+    assert run_ai(rig, [[0, 0.6, 0, 0.9, 0]] * 2, "--max-alerts", "1") == ["Knock"]
+
+
+def test_denoise_applied_to_each_complete_live_patch(rig, monkeypatch):
+    engine, _, _, _ = rig
+    filtered = np.full(PATCH, 0.25, dtype="f")
+    cleanup = Mock(return_value=filtered)
+    monkeypatch.setattr(live, "denoise", cleanup)
+    run_ai(rig, [[0, 0.75, 0, 0.95, 0]] * 2, "--denoise")
+    assert cleanup.call_count == 2
+    assert all(c.args[0] is filtered for c in engine.infer.call_args_list)
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ["--max-alerts", "2"],
+        ["--denoise"],
+        ["--ai", "--max-alerts", "11"],
+        ["--ai", "--max-alerts", "0"],
+    ],
+)
+def test_overlap_options_validated_before_listening(rig, flags):
+    with pytest.raises(SystemExit) as err:
+        cli.main(["listen", *flags])
+    assert err.value.code == 2
+    live.microphone.assert_not_called()

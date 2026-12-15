@@ -65,9 +65,39 @@ ollie listen --ai --watch Doorbell --watch Knock --threshold 0.25
   sounds can trigger alerts. Scores are model outputs, not accuracy percentages.
 - The default AI threshold is 0.35. Lower it to detect weaker matches at the cost
   of more false alerts. Ordinary `ollie listen` still uses saved profiles at 0.85.
-- Live AI scores a 975 ms window every 240 ms, twice the previous inference
-  rate. The strongest eligible label wins each window. If the desktop queue
-  fills, the terminal still shows alerts.
+- Live AI scores a 975 ms window every 240 ms. Up to three eligible sounds
+  can trigger together. Each sound keeps its own filter and cooldown.
+
+### Listen for overlapping sounds
+
+```bash
+ollie listen --ai --watch Knock --watch Speech --max-alerts 2 --show-scores
+```
+
+Ollie ranks confirmed labels by peak score, breaking ties in watch order.
+Use `--max-alerts 1` for the previous single-alert behavior. The limit is
+1–10 per window. Only reported labels start their cooldown. Each gets a
+terminal line. Desktop-enabled labels share one pop-up per window. If the
+desktop queue fills, the terminal still shows alerts.
+
+YAMNet scores the mixed audio. One sound can mask another, and different
+labels can refer to the same event. The limit controls alerts, not the
+number of independent sources the model can identify.
+
+### Reduce steady background noise
+
+```bash
+ollie listen --ai --denoise --show-scores
+ollie classify clip.wav --top 5
+ollie classify clip.wav --top 5 --denoise
+```
+
+The optional filter estimates steady noise in each frequency band. It runs
+locally on each live window or on the whole WAV for file classification.
+It leaves your source file and saved profiles untouched. It can weaken
+sustained target sounds and may miss knocks masked by rain or other changing
+noise. Compare the same clip with and without the flag before enabling it
+for a listening session. No audio history is stored by the filter.
 
 ### Filter AI alerts
 
@@ -92,7 +122,7 @@ The alert shows the higher of the two scores. Each label stays suppressed until
 two consecutive scores fall below half its threshold. After the cooldown also
 expires, fresh evidence can trigger a new alert. This stops sustained sounds
 from alerting repeatedly. A capture gap clears the evidence and keeps cooldowns.
-The filters only affect live AI alerts. File scores and custom profiles are unchanged.
+Alert modes only affect live AI alerts. They leave file scores and custom profiles unchanged.
 
 ### Search sounds and save AI alerts
 

@@ -11,6 +11,7 @@ from . import catalog, models, profiles, rules
 from .audio import microphone, notify
 from .detection import HOP, RATE, SAMPLES, WINDOW, features, match
 from .live import listen_ai
+from .noise import denoise
 from .preprocessing import read_clip
 from .rules import AI_THRESHOLD, COOLDOWN
 from .yamnet import Yamnet, load_labels
@@ -173,12 +174,24 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="With --ai, print the top 3 scores per window",
     )
+    listener.add_argument(
+        "--max-alerts",
+        type=int,
+        choices=range(1, 11),
+        help="With --ai, report up to this many sounds per window (default 3)",
+    )
     commands.add_parser("list", help="List saved profiles without opening the microphone")
     model = commands.add_parser("model", help="Manage local YAMNet files")
     model.add_argument("action", choices=["install", "status", "verify", "remove"])
     classify = commands.add_parser("classify", help="Score a mono or stereo PCM WAV offline")
     classify.add_argument("path", type=Path)
     classify.add_argument("--top", type=int, choices=range(1, 11), default=5)
+    for command in (classify, listener):
+        command.add_argument(
+            "--denoise",
+            action="store_true",
+            help="Reduce steady background noise before YAMNet scoring",
+        )
     args = parser.parse_args(argv)
     try:
         if args.command == "sounds":
@@ -189,6 +202,8 @@ def main(argv: list[str] | None = None) -> int:
             manage_model(args.action)
         elif args.command == "classify":
             samples = read_clip(args.path)
+            if args.denoise:
+                samples = denoise(samples)
             for label, score in Yamnet().classify(samples, args.top):
                 print(f"{score:.4f}  {label}")
         elif args.command == "learn":
@@ -198,9 +213,16 @@ def main(argv: list[str] | None = None) -> int:
         elif args.threshold is not None and not 0 < args.threshold <= 1:
             parser.error("Choose a threshold above 0 and at most 1.")
         elif args.ai:
-            listen_ai(args.threshold, args.watch, args.show_scores, args.mode)
-        elif args.watch or args.show_scores or args.mode:
-            parser.error("--watch, --mode and --show-scores require --ai.")
+            listen_ai(
+                args.threshold,
+                args.watch,
+                args.show_scores,
+                args.mode,
+                reduce_noise=args.denoise,
+                max_alerts=args.max_alerts or 3,
+            )
+        elif args.watch or args.show_scores or args.mode or args.denoise or args.max_alerts:
+            parser.error("Use --ai for watch, mode, scores, denoising and alert limits.")
         else:
             listen(args.threshold or 0.85)
     except (KeyboardInterrupt, EOFError):
