@@ -4,14 +4,15 @@ import argparse
 import json
 import sqlite3
 import time
+from dataclasses import asdict
 from datetime import datetime
 from importlib.metadata import version
 from pathlib import Path
 
 import numpy as np
 
-from . import catalog, evaluation, history, models, personal, profiles, rules, service
-from .audio import microphone, notify
+from . import catalog, devices, evaluation, history, models, personal, profiles, rules, service
+from .audio import _input_format, microphone, notify
 from .detection import HOP, RATE, SAMPLES, WINDOW, features, match
 from .live import listen_ai
 from .noise import denoise
@@ -20,10 +21,10 @@ from .rules import AI_THRESHOLD, COOLDOWN
 from .yamnet import Yamnet, load_labels
 
 
-def record(number: int) -> np.ndarray:
+def record(number: int, device: devices.Selector = None) -> np.ndarray:
     while True:
         input(f"Sample {number}/{SAMPLES} — press Enter and wait for 'Now'. ")
-        with microphone() as stream:
+        with microphone() if device is None else microphone(device) as stream:
             stream.read(HOP)
             print("Now! Make the sound once within two seconds.", flush=True)
             data, overflow = stream.read(WINDOW)
@@ -32,7 +33,13 @@ def record(number: int) -> np.ndarray:
         print("Audio dropped. Try again.")
 
 
-def learn(name: str, *, use_personal: bool = False, files: list[Path] | None = None) -> None:
+def learn(
+    name: str,
+    *,
+    use_personal: bool = False,
+    files: list[Path] | None = None,
+    device: devices.Selector = None,
+) -> None:
     profiles.validate_name(name)
     if files and len({path.resolve() for path in files}) != SAMPLES:
         raise ValueError(f"Choose {SAMPLES} different WAV recordings.")
@@ -40,7 +47,7 @@ def learn(name: str, *, use_personal: bool = False, files: list[Path] | None = N
     examples = []
     while len(examples) < SAMPLES:
         i = len(examples)
-        samples = read_clip(files[i]) if files else record(i + 1)
+        samples = read_clip(files[i]) if files else record(i + 1, device)
         vector = personal.example(engine, samples) if engine is not None else features(samples)
         if vector is None:
             if files:
@@ -56,14 +63,14 @@ def learn(name: str, *, use_personal: bool = False, files: list[Path] | None = N
     print(f"Learned {name}. Run ollie listen{flag} to start.")
 
 
-def listen(threshold: float) -> None:
+def listen(threshold: float, device: devices.Selector = None) -> None:
     known = profiles.load()
     if not known:
         raise ValueError("No profiles yet. Run ollie learn doorbell first.")
     print("Listening for", ", ".join(known))
     cooldown = {}
     audio = np.zeros(WINDOW, dtype=np.float32)
-    with microphone() as stream:
+    with microphone() if device is None else microphone(device) as stream:
         while True:
             chunk, overflow = stream.read(HOP)
             if overflow:
@@ -276,6 +283,77 @@ def manage_history(args) -> None:
     print("Sound history " + ("enabled" if history.preferences()[0] else "disabled"))
 
 
+def add_devices(commands) -> None:
+    manager = commands.add_parser("devices", help="Discover, select and test audio inputs")
+    actions = manager.add_subparsers(dest="action", required=True)
+    listing = actions.add_parser("list")
+    listing.add_argument("--json", action="store_true")
+    use = actions.add_parser("use")
+    use.add_argument("id", type=int)
+    actions.add_parser("status")
+    actions.add_parser("reset")
+    test = actions.add_parser("test")
+    test.add_argument("--device", type=devices.selector)
+    test.add_argument("--seconds", type=int, choices=range(1, 11), default=3)
+
+
+def manage_devices(args) -> None:
+    if args.action == "reset":
+        devices.reset()
+        print("Input preference reset to the system default. Restart any running listener.")
+        return
+    if args.action == "test":
+        # Bounded, in-memory level check. The default capture lock still applies.
+        peak = 0.0
+        energy = 0.0
+        count = 0
+        drops = 0
+        with microphone() if args.device is None else microphone(args.device) as stream:
+            for _ in range(args.seconds * 5):
+                block, dropped = stream.read(RATE // 5)
+                if dropped:
+                    drops += 1
+                    continue
+                peak = max(peak, float(np.max(np.abs(block))))
+                energy += float(np.sum(block.astype(np.float64) ** 2))
+                count += block.size
+        if not count:
+            raise RuntimeError("No usable audio received. Check the selected input.")
+        rms = (energy / count) ** 0.5
+        print(f"RMS {rms:.4f} • peak {peak:.4f} • dropped blocks {drops}")
+        if peak < 0.001:
+            print("Input is nearly silent. Check mute, gain and routing.")
+        elif peak >= 0.99:
+            print("Input may be clipping. Reduce microphone gain.")
+        return
+    sd = devices.backend()
+    available = devices.inputs(sd)
+    if args.action == "list":
+        if args.json:
+            print(json.dumps([asdict(device) for device in available], ensure_ascii=False))
+        elif not available:
+            print("No audio inputs found.")
+        else:
+            for device in available:
+                marker = "*" if device.default else " "
+                print(
+                    f"{marker} {device.index:>3}  {device.name} ({device.host_api}) "
+                    f"• {device.channels} ch • {device.rate:g} Hz"
+                )
+            print("* system default")
+        return
+    chosen = devices.select(available, args.id if args.action == "use" else None)
+    if args.action == "use":
+        try:
+            _input_format(sd, chosen.index)
+        except sd.PortAudioError as exc:
+            raise RuntimeError(f"Cannot use input {chosen.name!r}. {exc}") from exc
+        devices.save(chosen, available)
+        print("Saved input preference. Restart any running listener.")
+    source = "saved" if devices.preference() is not None else "system default"
+    print(f"Input {chosen.index}: {chosen.name} ({chosen.host_api}) • {source}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="ollie", description="Local sound alerts for Linux")
     parser.add_argument(
@@ -283,6 +361,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     commands = parser.add_subparsers(dest="command", required=True)
     add_preferences(commands)
+    add_devices(commands)
     add_history_commands(commands)
     check = add_measurements(commands)
     background = commands.add_parser("service", help="Manage the systemd user listener")
@@ -311,6 +390,10 @@ def main(argv: list[str] | None = None) -> int:
         help="With --personal, learn from three separate WAV files",
     )
     listener = commands.add_parser("listen", help="Monitor learned sounds or use YAMNet")
+    for command in (learner, listener):
+        command.add_argument(
+            "--device", type=devices.selector, help="Temporary input ID or default"
+        )
     listener.add_argument("--ai", action="store_true", help="Monitor built-in YAMNet labels")
     listener.add_argument(
         "--threshold", type=float, help=f"Minimum score (profiles 0.85, AI {AI_THRESHOLD})"
@@ -363,6 +446,9 @@ def main(argv: list[str] | None = None) -> int:
         )
     args = parser.parse_args(argv)
     try:
+        if args.command == "devices":
+            manage_devices(args)
+            return 0
         if args.command in ("history", "notifications"):
             manage_history(args)
             return 0
@@ -393,7 +479,9 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "learn":
             if args.files and not args.personal:
                 parser.error("Use --personal with --files.")
-            learn(args.name, use_personal=args.personal, files=args.files)
+            if args.files and args.device is not None:
+                parser.error("--device cannot be used with --files.")
+            learn(args.name, use_personal=args.personal, files=args.files, device=args.device)
         elif args.command == "list":
             print("\n".join(profiles.load(personal=args.personal)) or "No profiles yet.")
         elif args.command == "forget":
@@ -419,11 +507,12 @@ def main(argv: list[str] | None = None) -> int:
                 max_alerts=args.max_alerts or 3,
                 use_builtin=args.ai,
                 similarity=(args.similarity or personal.SIMILARITY) if args.personal else None,
+                device=args.device,
             )
         elif args.watch or args.show_scores or args.mode or args.denoise or args.max_alerts:
             parser.error("Use --ai for watch or --ai/--personal for AI options.")
         else:
-            listen(args.threshold or 0.85)
+            listen(args.threshold or 0.85, args.device)
     except (KeyboardInterrupt, EOFError):
         print("\nStopped.")
         return 130

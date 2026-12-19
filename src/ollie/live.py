@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from . import history, personal, rules
+from . import devices, history, personal, rules
 from .audio import desktop_alert, microphone
 from .filtering import AlertFilter
 from .noise import denoise
@@ -59,6 +59,7 @@ def listen_ai(
     max_alerts: int = 3,
     use_builtin: bool = True,
     similarity: float | None = None,
+    device: devices.Selector = None,
 ) -> None:
     matcher = personal.Matcher() if similarity is not None else None
     engine = Yamnet()
@@ -75,7 +76,8 @@ def listen_ai(
     alerts = AlertFilter(settings)
     # A slow notification daemon must not stall capture or grow an unbounded queue.
     pending = deque()
-    with ThreadPoolExecutor(max_workers=1) as worker, microphone() as stream:
+    capture = microphone() if device is None else microphone(device)
+    with ThreadPoolExecutor(max_workers=1) as worker, capture as stream:
         for patch in windows(stream, alerts.reset_evidence):
             frame = score_window(
                 engine,

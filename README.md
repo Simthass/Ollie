@@ -2,7 +2,7 @@
 
 Headphones on. Still connected.
 
-Ollie listens for sounds through your default Linux microphone. Use the pretrained
+Ollie listens for sounds through your selected Linux microphone. Use the pretrained
 YAMNet model or teach Ollie a particular chime with three examples.
 Alerts appear in the terminal and, with a running notification daemon, on your desktop.
 
@@ -276,7 +276,7 @@ silence test. `ollie model remove` deletes this version's model and labels only.
 
 ## Microphone capture and learned profiles
 
-- Prefer 16 kHz mono capture. If unavailable, try the default microphone's
+- Prefer 16 kHz mono capture. If unavailable, try the selected microphone's
   native rate in mono or stereo and convert continuously to 16 kHz mono.
 - Reset resampling history on dropped input so audio across a gap isn't joined.
 
@@ -290,6 +290,52 @@ The microphone opens only during recording and listening. Ollie keeps raw audio 
 and writes only feature arrays under `$XDG_DATA_HOME/ollie/profiles` (default
 `~/.local/share/ollie/profiles`). Use `ollie forget doorbell` to remove an original profile.
 After installation, classification and listening work offline.
+
+## Audio device selection
+
+Ollie uses the system default microphone until you select another input.
+Discover the inputs exposed by PortAudio and choose one using its current ID:
+
+```bash
+ollie devices list
+ollie devices list --json
+ollie devices use 2
+ollie devices status
+ollie devices test --seconds 3
+```
+
+Replace 2 with the ID shown for your microphone. The level check opens the
+selected microphone for 1–10 seconds and reports normalized RMS, peak and
+dropped blocks after conversion to mono 16 kHz. Speak or make a sound during
+the check. It saves no audio or history and sends no notifications. Stop any
+running listener or service before using the microphone test or recording.
+
+The saved preference identifies the input by its exact PortAudio name and host
+API, under `$XDG_CONFIG_HOME/ollie/input.json` (normally
+`~/.config/ollie/input.json`). Numeric IDs can change after hardware changes.
+If the saved device is missing or multiple inputs match its identity, Ollie
+fails with a message and does not silently record another input. Some devices'
+names include changeable hardware indices, so reselect them if their names
+change. Identically named devices on the same host API cannot be saved.
+
+To override the saved preference for one invocation without changing it:
+
+```bash
+ollie listen --ai --device 2
+ollie listen --ai --device default
+ollie learn "Front door" --personal --device 2
+ollie devices test --device 2
+```
+
+IDs are temporary; check the list again after plugging in or unplugging a
+device. To restore the OS default permanently, run `ollie devices reset`.
+Changes take effect the next time the microphone opens. Restart an existing
+background listener with `ollie service restart`; the service reads the same
+saved preference at startup. If the input disconnects during capture, stop
+and restart the foreground listener after reconnecting. The service follows
+its existing bounded restart policy. PortAudio may expose virtual inputs
+such as `default` or `pulse`; use your desktop's audio controls to select
+the physical device routed through those inputs.
 
 ## Background listening on Linux
 

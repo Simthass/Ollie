@@ -7,28 +7,31 @@ import subprocess
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import history
+from . import devices, history
 from .preprocessing import RATE, MicrophoneReader, validate_format
 
 
-def _input_format(sd) -> tuple[int, int]:
-    """Prefer direct capture, then try the default device's native format."""
+def _input_format(sd, device: int | None = None) -> tuple[int, int]:
+    """Prefer direct capture, then try the selected device's native format."""
+    options = {} if device is None else {"device": device}
     try:
-        sd.check_input_settings(samplerate=RATE, channels=1, dtype="float32")
+        sd.check_input_settings(samplerate=RATE, channels=1, dtype="float32", **options)
         return RATE, 1
     except sd.PortAudioError:
-        device = sd.query_devices(kind="input")
-    rate = round(device["default_samplerate"])
+        info = sd.query_devices(kind="input", **options)
+    rate = round(info["default_samplerate"])
     validate_format(rate, 1)
     for channels in (1, 2):
-        if channels > device["max_input_channels"]:
+        if channels > info["max_input_channels"]:
             break
         try:
-            sd.check_input_settings(samplerate=rate, channels=channels, dtype="float32")
+            sd.check_input_settings(
+                samplerate=rate, channels=channels, dtype="float32", **options
+            )
             return rate, channels
         except sd.PortAudioError:
             continue
-    raise RuntimeError("No compatible mono or stereo format on the default microphone.")
+    raise RuntimeError("No compatible mono or stereo format on the selected microphone.")
 
 
 @contextmanager
@@ -58,27 +61,28 @@ def capture_lock():
 
 
 @contextmanager
-def microphone():
-    with capture_lock(), _microphone() as stream:
+def microphone(device: devices.Selector = None):
+    with capture_lock(), _microphone(device) as stream:
         yield stream
 
 
 @contextmanager
-def _microphone():
+def _microphone(device: devices.Selector = None):
+    sd = devices.backend()
+    selected = devices.select(devices.inputs(sd), device)
     try:
-        import sounddevice as sd
-    except (ImportError, OSError) as exc:
-        raise RuntimeError("Install PortAudio and sounddevice to use the microphone.") from exc
-    try:
-        rate, channels = _input_format(sd)
-        with sd.InputStream(samplerate=rate, channels=channels, dtype="float32") as stream:
+        rate, channels = _input_format(sd, selected.index)
+        with sd.InputStream(
+            device=selected.index, samplerate=rate, channels=channels, dtype="float32"
+        ) as stream:
             print(
-                f"Microphone active ({rate} Hz, {channels} ch). Press Ctrl+C to stop.",
+                f"Microphone active: {selected.name} ({selected.host_api}, "
+                f"{rate} Hz, {channels} ch). Press Ctrl+C to stop.",
                 flush=True,
             )
             yield MicrophoneReader(stream, rate, channels)
     except sd.PortAudioError as exc:
-        raise RuntimeError(f"Check your default microphone. {exc}") from exc
+        raise RuntimeError(f"Check input {selected.name!r}. {exc}") from exc
 
 
 def notify(name: str, score: float) -> None:
