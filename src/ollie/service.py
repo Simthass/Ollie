@@ -38,7 +38,7 @@ def render(source: str, reduce_noise: bool) -> str:
     python = Path(sys.executable).absolute()
     args = " ".join((*SOURCES[source], *(("--denoise",) if reduce_noise else ())))
     environment = []
-    for variable in ("XDG_CONFIG_HOME", "XDG_DATA_HOME"):
+    for variable in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"):
         if value := os.environ.get(variable):
             if not Path(value).is_absolute():
                 raise ValueError(f"{variable} must be absolute.")

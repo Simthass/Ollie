@@ -2,13 +2,15 @@
 
 import argparse
 import json
+import sqlite3
 import time
+from datetime import datetime
 from importlib.metadata import version
 from pathlib import Path
 
 import numpy as np
 
-from . import catalog, evaluation, models, personal, profiles, rules, service
+from . import catalog, evaluation, history, models, personal, profiles, rules, service
 from .audio import microphone, notify
 from .detection import HOP, RATE, SAMPLES, WINDOW, features, match
 from .live import listen_ai
@@ -220,6 +222,60 @@ def measure(args) -> None:
             print(f"{key.replace('_', ' ').capitalize()} • {name}")
 
 
+def add_history_commands(commands) -> None:
+    events = commands.add_parser("history", help="Manage opt-in sound event history")
+    events.add_argument(
+        "action",
+        nargs="?",
+        default="show",
+        choices=("show", "enable", "disable", "status", "clear"),
+    )
+    events.add_argument("--limit", type=int, default=50)
+    events.add_argument("--sound", help="Exact sound name, case insensitive")
+    events.add_argument("--source", choices=history.SOURCES)
+    events.add_argument("--hours", type=float, help="Show events from the last N hours")
+    events.add_argument("--json", action="store_true")
+    notifications = commands.add_parser("notifications", help="Control desktop pop-ups")
+    notifications.add_argument("action", choices=("mute", "unmute", "status"))
+
+
+def manage_history(args) -> None:
+    if args.command == "notifications":
+        if args.action != "status":
+            history.set_muted(args.action == "mute")
+        print("Desktop notifications " + ("muted" if history.preferences()[1] else "enabled"))
+        return
+    if args.action == "show":
+        events = history.recent(
+            limit=args.limit, sound=args.sound, source=args.source, hours=args.hours
+        )
+        if args.json:
+            print(json.dumps(events, ensure_ascii=False))
+        elif not events:
+            print("No matching sound events. Use ollie history enable to record new events.")
+        else:
+            for event in events:
+                when = datetime.fromtimestamp(event["timestamp"]).astimezone()
+                print(
+                    f"{when:%Y-%m-%d %H:%M:%S %z}  {event['source']:<8}  "
+                    f"{event['score']:.3f}  {event['sound']}"
+                )
+        return
+    if (
+        args.json
+        or args.sound is not None
+        or args.source is not None
+        or (args.hours is not None or args.limit != 50)
+    ):
+        raise ValueError("History filters are only available with history show.")
+    if args.action == "clear":
+        print(f"Deleted {history.clear()} sound events.")
+        return
+    if args.action != "status":
+        history.set_recording(args.action == "enable")
+    print("Sound history " + ("enabled" if history.preferences()[0] else "disabled"))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="ollie", description="Local sound alerts for Linux")
     parser.add_argument(
@@ -227,6 +283,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     commands = parser.add_subparsers(dest="command", required=True)
     add_preferences(commands)
+    add_history_commands(commands)
     check = add_measurements(commands)
     background = commands.add_parser("service", help="Manage the systemd user listener")
     actions = background.add_subparsers(dest="action", required=True)
@@ -306,6 +363,9 @@ def main(argv: list[str] | None = None) -> int:
         )
     args = parser.parse_args(argv)
     try:
+        if args.command in ("history", "notifications"):
+            manage_history(args)
+            return 0
         if args.command == "service":
             if args.action == "install":
                 return service.manage(
@@ -367,6 +427,6 @@ def main(argv: list[str] | None = None) -> int:
     except (KeyboardInterrupt, EOFError):
         print("\nStopped.")
         return 130
-    except (OSError, ValueError, RuntimeError) as exc:
+    except (OSError, ValueError, RuntimeError, sqlite3.Error) as exc:
         parser.exit(1, f"ollie: {exc}\n")
     return 0

@@ -358,6 +358,63 @@ They contain event names and scores, never raw audio. The service uses your
 user manager's desktop environment and journal. For live logs, run
 `journalctl --user -u ollie.service -f`.
 
+## Sound event history and desktop notification controls
+
+History is off by default. Enable it explicitly to save confirmed listener
+events (AI, personal and classic) on your own machine.
+
+```bash
+ollie history enable
+ollie history
+ollie history --sound Knock --source ai --hours 24
+ollie history --limit 100 --json > events.json
+```
+
+Each event records a timestamp, sound name, source and score. History lists
+newest detections first, after the normal alert filters and cooldown. Scores
+are model scores or similarities depending on the source. They are not
+calibrated probabilities or proof that a sound occurred.
+
+```bash
+ollie history status
+ollie history disable
+ollie history clear
+```
+
+Disabling history stops new records and keeps existing records. Clearing
+deletes all recorded events from the history database and leaves the
+settings unchanged. It does not clear terminal output, systemd journal
+entries, exports or backups. If recording remains enabled, new events can
+appear after clearing.
+
+Ollie uses SQLite at `$XDG_STATE_HOME/ollie/events.sqlite3` (normally
+`~/.local/state/ollie/events.sqlite3`). It creates a user-private file only
+when a history or notification preference is changed. No recordings,
+waveforms or embeddings are saved in this database. Queries exclude events
+older than 30 days. On each recorded batch Ollie removes expired rows and
+keeps the newest 10,000 events at most. If listening stops, expired rows
+remain on disk until the next recorded batch or an explicit clear.
+
+Mute or unmute all Ollie desktop pop-ups without stopping sound detection:
+
+```bash
+ollie notifications mute
+ollie notifications status
+ollie notifications unmute
+```
+
+Both settings apply to future confirmed alerts in a running listener,
+including the systemd service. Muting leaves terminal alerts, service logs,
+and any enabled history intact. Existing per-sound AI rules still apply
+when unmuted. Notifications already displayed by the desktop daemon are
+unaffected. A database lock or storage error can skip a history write and
+suppress desktop delivery for that batch. The listener continues.
+
+If your service was installed with a custom XDG state directory, reinstall
+the unit using the same listener options and restart once to pass that
+directory to the service. Standard installations use the same default
+state directory.
+
 ## Development
 
 ```bash

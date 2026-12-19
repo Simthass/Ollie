@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from . import personal, rules
+from . import history, personal, rules
 from .audio import desktop_alert, microphone
 from .filtering import AlertFilter
 from .noise import denoise
@@ -92,13 +92,18 @@ def listen_ai(
             if not events:
                 continue
             desktop = []
+            confirmed = []
             for index, peak in events:
                 name = labels[index]
                 metric = "YAMNet score" if index < offset else "similarity"
                 print(f"Detected {name} • {metric} {peak:.3f}", flush=True)
+                source = "ai" if index < offset else "personal"
+                sound = name if source == "ai" else matcher.names[index - offset]
+                confirmed.append(history.Event(sound, source, peak))
                 if settings[index].desktop:
                     desktop.append(name)
+            desktop_enabled = history.observe(confirmed)
             while pending and pending[0].done():
                 pending.popleft().result()
-            if desktop and len(pending) < 3:
+            if desktop_enabled and desktop and len(pending) < 3:
                 pending.append(worker.submit(desktop_alert, " · ".join(desktop)))

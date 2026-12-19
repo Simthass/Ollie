@@ -7,6 +7,7 @@ import subprocess
 from contextlib import contextmanager
 from pathlib import Path
 
+from . import history
 from .preprocessing import RATE, MicrophoneReader, validate_format
 
 
@@ -82,10 +83,13 @@ def _microphone():
 
 def notify(name: str, score: float) -> None:
     print(f"Detected {name} • similarity {score:.2f}", flush=True)
-    desktop_alert(name)
+    if history.observe([history.Event(name, "classic", score)]):
+        desktop_alert(name)
 
 
 def desktop_alert(name: str) -> None:
+    if not history.desktop_allowed():
+        return
     binary = shutil.which("notify-send")
     if binary:
         try:
