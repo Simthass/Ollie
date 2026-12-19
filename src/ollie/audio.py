@@ -1,8 +1,11 @@
 """Linux microphone and desktop notification adapters."""
 
+import fcntl
+import os
 import shutil
 import subprocess
 from contextlib import contextmanager
+from pathlib import Path
 
 from .preprocessing import RATE, MicrophoneReader, validate_format
 
@@ -28,7 +31,39 @@ def _input_format(sd) -> tuple[int, int]:
 
 
 @contextmanager
+def capture_lock():
+    """Allow one Ollie microphone stream per user. Keep the lock inode stable."""
+    base = (
+        Path(
+            os.environ.get("XDG_RUNTIME_DIR")
+            or os.environ.get("XDG_CACHE_HOME")
+            or Path.home() / ".cache"
+        )
+        / "ollie"
+    )
+    base.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = os.open(base / "capture.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise RuntimeError(
+                "Ollie is already capturing audio. Stop the other listener or run "
+                "ollie service stop."
+            ) from exc
+        yield
+    finally:
+        os.close(fd)
+
+
+@contextmanager
 def microphone():
+    with capture_lock(), _microphone() as stream:
+        yield stream
+
+
+@contextmanager
+def _microphone():
     try:
         import sounddevice as sd
     except (ImportError, OSError) as exc:

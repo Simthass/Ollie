@@ -291,6 +291,73 @@ and writes only feature arrays under `$XDG_DATA_HOME/ollie/profiles` (default
 `~/.local/share/ollie/profiles`). Use `ollie forget doorbell` to remove an original profile.
 After installation, classification and listening work offline.
 
+## Background listening on Linux
+
+Ollie can run as a systemd **user** service, with the same local recognition
+and desktop notifications as the terminal listener. It does not need sudo
+or an open terminal. Installation alone never starts the microphone.
+
+From the repository root, activate the virtual environment and install the AI
+extra and model if needed.
+
+```bash
+source .venv/bin/activate
+python -m pip install -e '.[dev,ai]'
+ollie model install
+ollie service install
+ollie service start
+ollie service status
+ollie service logs
+```
+
+Stop the foreground listener before starting the service. Ollie locks microphone
+capture so a second Ollie listener or recording cannot capture concurrently.
+Stop the service before recording new examples through the microphone.
+
+| Command | Effect |
+| --- | --- |
+| `ollie service stop` | Release the microphone. |
+| `ollie service restart` | Reload saved rules and profiles. |
+| `ollie service enable` | Opt in to future graphical-session startup. |
+| `ollie service disable` | Remove autostart and stop listening now. |
+| `ollie service uninstall` | Disable, stop and remove the managed unit. Keeps models, profiles and rules. |
+
+The unit uses the Python interpreter from your active installation, so reinstall
+the service if you move or recreate the virtual environment. By default it
+uses the AI listener and saved rules. For personal embeddings alone, choose
+`--source personal`. Combine both, optionally with noise reduction:
+
+```bash
+ollie service install --source combined --denoise
+ollie service restart
+```
+
+For the original lightweight profile matcher, choose `--source classic`
+(no AI model required). Reinstalling the unit does not start or restart it.
+Service preferences are stored in the user unit file under
+`$XDG_CONFIG_HOME/systemd/user/ollie.service` (normally
+`~/.config/systemd/user/ollie.service`). Start failures are retried at five
+second intervals, with a bounded start rate. If the service stops retrying,
+fix the problem shown in logs, then run
+`systemctl --user reset-failed ollie.service` and start again.
+
+### Desktop startup
+
+The enabled service follows `graphical-session.target`. This works when the
+desktop session manages that target (for example Hyprland launched through
+UWSM). Check with `systemctl --user is-active graphical-session.target`.
+If it stays inactive, use manual start and stop for the current session.
+The unit does not enable lingering or install a system-wide service. If you
+use a manually launched desktop that does not manage the graphical target,
+stop the service before logging out to release the microphone.
+
+Check your default audio input and your notification daemon before starting.
+Status can report the process running before microphone initialization has
+finished. Logs show the initialization result and detected sound names.
+They contain event names and scores, never raw audio. The service uses your
+user manager's desktop environment and journal. For live logs, run
+`journalctl --user -u ollie.service -f`.
+
 ## Development
 
 ```bash

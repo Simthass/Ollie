@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import catalog, evaluation, models, personal, profiles, rules
+from . import catalog, evaluation, models, personal, profiles, rules, service
 from .audio import microphone, notify
 from .detection import HOP, RATE, SAMPLES, WINDOW, features, match
 from .live import listen_ai
@@ -228,6 +228,22 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     add_preferences(commands)
     check = add_measurements(commands)
+    background = commands.add_parser("service", help="Manage the systemd user listener")
+    actions = background.add_subparsers(dest="action", required=True)
+    install = actions.add_parser("install", help="Install or update the unit without starting")
+    install.add_argument("--source", choices=service.SOURCES, default="ai")
+    install.add_argument("--denoise", action="store_true")
+    for action in (
+        "start",
+        "stop",
+        "restart",
+        "status",
+        "enable",
+        "disable",
+        "logs",
+        "uninstall",
+    ):
+        actions.add_parser(action)
     learner = commands.add_parser("learn", help="Create or replace a sound profile")
     learner.add_argument("name")
     learner.add_argument(
@@ -290,6 +306,12 @@ def main(argv: list[str] | None = None) -> int:
         )
     args = parser.parse_args(argv)
     try:
+        if args.command == "service":
+            if args.action == "install":
+                return service.manage(
+                    args.action, source=args.source, reduce_noise=args.denoise
+                )
+            return service.manage(args.action)
         if args.command in ("benchmark", "evaluate"):
             measure(args)
         elif args.command == "sounds":
