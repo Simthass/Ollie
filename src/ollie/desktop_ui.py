@@ -186,6 +186,9 @@ class Window(QMainWindow):
         self.refresh_button = QPushButton("Refresh")
         self.refresh_button.clicked.connect(self.refresh)
         footer.addWidget(self.refresh_button)
+        profiles_button = QPushButton("Sound profiles")
+        profiles_button.clicked.connect(self.open_profiles)
+        footer.addWidget(profiles_button)
         footer.addStretch()
         quit_button = QPushButton("Quit desktop")
         quit_button.clicked.connect(self.quit)
@@ -233,6 +236,11 @@ class Window(QMainWindow):
         from .insights_ui import InsightsDialog
 
         InsightsDialog(self).exec()
+
+    def open_profiles(self) -> None:
+        from .profile_ui import ProfileDialog
+
+        ProfileDialog(self).exec()
 
     def open_training(self) -> None:
         from .training_ui import TrainingDialog

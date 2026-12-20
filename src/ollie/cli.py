@@ -22,6 +22,7 @@ from . import (
     models,
     monitor,
     personal,
+    profile_library,
     profiles,
     rules,
     runtime,
@@ -489,6 +490,18 @@ def main(argv: list[str] | None = None) -> int:
         choices=range(1, 11),
         help="With --ai or --personal, limit alerts per window (default 3)",
     )
+    library = commands.add_parser("profile", help="Manage portable sound profiles")
+    actions = library.add_subparsers(dest="profile_action", required=True)
+    rename = actions.add_parser("rename")
+    rename.add_argument("old")
+    rename.add_argument("new")
+    export = actions.add_parser("export")
+    export.add_argument("name")
+    for command in (rename, export):
+        command.add_argument("--personal", action="store_true")
+    importer = actions.add_parser("import")
+    importer.add_argument("path", type=Path)
+    importer.add_argument("--replace", action="store_true")
     listing = commands.add_parser("list", help="List saved profiles")
     forget = commands.add_parser("forget", help="Delete one saved profile")
     forget.add_argument("name")
@@ -513,6 +526,21 @@ def main(argv: list[str] | None = None) -> int:
             from .desktop import run
 
             return run(tray_only=args.tray)
+        if args.command == "profile":
+            if args.profile_action == "rename":
+                profile_library.rename(args.old, args.new, args.personal)
+                print("Renamed profile. Restart the listener.")
+            elif args.profile_action == "export":
+                print(
+                    json.dumps(
+                        profile_library.export_profile(args.name, args.personal),
+                        allow_nan=False,
+                    )
+                )
+            else:
+                name = profile_library.import_profile(args.path, replace=args.replace)
+                print(f"Imported {name}. Restart the listener.")
+            return 0
         if args.command == "launcher":
             launcher.manage(args.action, autostart=args.autostart)
             return 0

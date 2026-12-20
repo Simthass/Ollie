@@ -665,3 +665,19 @@ trained embedding profile is saved only after all three examples pass the
 existing similarity checks; raw audio is never saved by training. Existing
 profiles require explicit replacement permission. Restart a personal or
 combined listener to activate the new sound.
+
+### Manage personal sound profiles
+
+Open Sound profiles to list, rename or delete trained sounds. Restart the
+listener after editing profiles. Feature-only JSON backups can be moved to
+another Ollie installation using the same model revision:
+
+```bash
+ollie profile export "Front door" --personal > door-profile.json
+ollie profile import door-profile.json
+ollie profile rename "Front door" "Doorbell" --personal
+```
+
+Import refuses overwrites unless explicitly given --replace. Backups include
+learned features, which may be sensitive; keep them private. No WAV audio is
+included.

@@ -47,7 +47,9 @@ def validate(data: np.ndarray, name: str, *, personal: bool = False) -> None:
         raise ValueError(f"Invalid profile for {name}. Record it again.")
 
 
-def save(name: str, examples: np.ndarray, *, personal: bool = False) -> None:
+def save(
+    name: str, examples: np.ndarray, *, personal: bool = False, replace: bool = True
+) -> None:
     validate_name(name)
     validate(examples, name, personal=personal)
     folder = _folder(personal)
@@ -57,7 +59,14 @@ def save(name: str, examples: np.ndarray, *, personal: bool = False) -> None:
         try:
             np.save(stream, examples, allow_pickle=False)
             stream.close()
-            temp.replace(folder / f"{name}.npy")
+            target = folder / f"{name}.npy"
+            if replace:
+                temp.replace(target)
+            else:
+                try:
+                    os.link(temp, target)
+                except FileExistsError as exc:
+                    raise ValueError(f"Profile {name!r} already exists.") from exc
         finally:
             temp.unlink(missing_ok=True)
 
