@@ -116,6 +116,9 @@ class Window(QMainWindow):
         self.setup_button.clicked.connect(lambda: self.submit("diagnostics", state.check_setup))
         settings_button = QPushButton("Settings")
         settings_button.clicked.connect(self.open_settings)
+        teach_button = QPushButton("Teach sound")
+        teach_button.clicked.connect(self.open_training)
+        heading.addWidget(teach_button)
         heading.addWidget(settings_button)
         heading.addWidget(self.setup_button)
         layout.addLayout(heading)
@@ -230,6 +233,11 @@ class Window(QMainWindow):
         from .insights_ui import InsightsDialog
 
         InsightsDialog(self).exec()
+
+    def open_training(self) -> None:
+        from .training_ui import TrainingDialog
+
+        TrainingDialog(self).exec()
 
     def open_settings(self) -> None:
         from .settings_ui import SettingsDialog

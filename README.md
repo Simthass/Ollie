@@ -656,3 +656,12 @@ Hyprland installations without an XDG autostart runner can use the exec-once
 configuration described earlier. Launcher removal does not remove preferences,
 history, learned profiles or the systemd listener. Existing unmanaged entries
 and symbolic links are never deliberately overwritten.
+
+### Teach personal sounds from the desktop
+
+Use Teach sound to collect three different WAV files or microphone examples.
+Stop the listener before recording and make one sound per recording. The
+trained embedding profile is saved only after all three examples pass the
+existing similarity checks; raw audio is never saved by training. Existing
+profiles require explicit replacement permission. Restart a personal or
+combined listener to activate the new sound.
