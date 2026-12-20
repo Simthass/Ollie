@@ -598,3 +598,19 @@ ollie insights --hours 720 --format csv > detections.csv
 Exports contain only existing saved event metadata; no audio is captured or
 exported. Counts are detections, not measured recognition accuracy. CSV text
 starting with spreadsheet formula characters is escaped.
+
+### Notification snooze
+
+Snooze alerts from the desktop or tray menu for 15, 30, 60 or 120 minutes, or
+use a custom duration from the CLI:
+
+```bash
+ollie notifications snooze --minutes 45
+ollie notifications status
+ollie notifications resume
+```
+
+Snooze expires automatically, even across listener restarts. It never stops
+capture or disables opted-in event history. Ending snooze does not override
+permanent mute; use notifications unmute separately. Unreadable snooze settings
+suppress desktop alerts until repaired with resume.

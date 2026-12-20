@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 
 from . import desktop_state as state
 from .desktop import Jobs, event_row
+from .snooze import display
 
 COLORS = {
     "active": "#65d9a1",
@@ -141,7 +142,16 @@ class Window(QMainWindow):
         self.history_box = QCheckBox("Save sound event history")
         self.mute_box.clicked.connect(self.toggle_mute)
         self.history_box.clicked.connect(self.toggle_history)
-        layout.addWidget(self.mute_box)
+        mute_row = QHBoxLayout()
+        mute_row.addWidget(self.mute_box)
+        self.snooze_button = QPushButton("Snooze")
+        self.snooze_menu = QMenu(self)
+        self.add_snooze_items(self.snooze_menu)
+        self.snooze_button.setMenu(self.snooze_menu)
+        mute_row.addWidget(self.snooze_button)
+        layout.addLayout(mute_row)
+        self.snooze_note = label("", "mutedText")
+        layout.addWidget(self.snooze_note)
         layout.addWidget(self.history_box)
         layout.addWidget(label("Muting does not stop microphone capture.", "mutedText"))
 
@@ -190,6 +200,8 @@ class Window(QMainWindow):
         self.mute_action = self.menu.addAction("Mute desktop notifications")
         self.mute_action.setCheckable(True)
         self.mute_action.triggered.connect(self.toggle_mute)
+        self.tray_snooze = self.menu.addMenu("Snooze notifications")
+        self.add_snooze_items(self.tray_snooze)
         self.menu.addSeparator()
         self.menu.addAction("Quit desktop", self.quit)
         self.tray.setContextMenu(self.menu)
@@ -203,6 +215,16 @@ class Window(QMainWindow):
         self.refresh_timer.timeout.connect(self.refresh)
         self.refresh_timer.start()
         self.refresh()
+
+    def add_snooze_items(self, menu) -> None:
+        for minutes in (15, 30, 60, 120):
+            menu.addAction(
+                f"{minutes} minutes", lambda checked=False, m=minutes: self.snooze_for(m)
+            )
+        menu.addAction("End snooze", lambda: self.snooze_for(None))
+
+    def snooze_for(self, minutes) -> None:
+        self.submit("snooze", lambda: state.snooze_for(minutes))
 
     def open_insights(self) -> None:
         from .insights_ui import InsightsDialog
@@ -266,6 +288,8 @@ class Window(QMainWindow):
         self.mute_box.setEnabled(prefs)
         self.mute_action.setEnabled(prefs)
         self.history_box.setEnabled(prefs)
+        self.snooze_button.setEnabled(ready)
+        self.tray_snooze.setEnabled(ready)
         if current and current.muted is not None:
             self.mute_box.setChecked(current.muted)
             self.mute_action.setChecked(current.muted)
@@ -317,6 +341,14 @@ class Window(QMainWindow):
             if current.muted
             else "notifications on"
         )
+        if current.snooze_error:
+            self.snooze_note.setText(f"Snooze unavailable: {current.snooze_error}")
+            mute = "snooze unknown"
+        elif current.snoozed_until is not None:
+            self.snooze_note.setText(f"Snoozed until {display(current.snoozed_until)}")
+            mute = "snoozed"
+        else:
+            self.snooze_note.setText("")
         self.tray.setToolTip(f"Ollie — {title} · {mute}")
         self.table.setRowCount(len(current.events))
         for row, event in enumerate(current.events):

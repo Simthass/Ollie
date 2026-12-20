@@ -24,6 +24,7 @@ from . import (
     profiles,
     rules,
     service,
+    snooze,
 )
 from .audio import _input_format, microphone, notify
 from .detection import HOP, RATE, SAMPLES, WINDOW, features, match
@@ -261,14 +262,27 @@ def add_history_commands(commands) -> None:
     report.add_argument("--sound", help="Exact sound name")
     report.add_argument("--format", choices=("text", "json", "csv"), default="text")
     notifications = commands.add_parser("notifications", help="Control desktop pop-ups")
-    notifications.add_argument("action", choices=("mute", "unmute", "status"))
+    notifications.add_argument(
+        "action", choices=("mute", "unmute", "status", "snooze", "resume")
+    )
+    notifications.add_argument("--minutes", type=int)
 
 
 def manage_history(args) -> None:
     if args.command == "notifications":
-        if args.action != "status":
+        if args.action == "snooze":
+            snooze.start(args.minutes if args.minutes is not None else 30)
+        elif args.minutes is not None:
+            raise ValueError("--minutes requires notifications snooze.")
+        elif args.action == "resume":
+            snooze.resume()
+        elif args.action in ("mute", "unmute"):
             history.set_muted(args.action == "mute")
-        print("Desktop notifications " + ("muted" if history.preferences()[1] else "enabled"))
+        until = snooze.deadline()
+        muted = history.preferences()[1]
+        print("Desktop notifications " + ("muted" if muted else "enabled"))
+        if until is not None:
+            print(f"Temporarily snoozed until {snooze.display(until)}.")
         return
     if args.action == "show":
         events = history.recent(

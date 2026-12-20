@@ -5,7 +5,7 @@ import sqlite3
 import subprocess
 from dataclasses import dataclass
 
-from . import diagnostics, history, service
+from . import diagnostics, history, service, snooze
 
 TRANSITIONING = ("activating", "deactivating", "reloading")
 STATES = ("active", "inactive", "failed", *TRANSITIONING)
@@ -34,6 +34,8 @@ class Snapshot:
     events: tuple[dict, ...]
     preference_error: str = ""
     history_error: str = ""
+    snoozed_until: float | None = None
+    snooze_error: str = ""
 
 
 def _systemctl(*args: str, timeout: int = 3) -> subprocess.CompletedProcess:
@@ -72,10 +74,24 @@ def snapshot() -> Snapshot:
     except ERRORS as exc:
         return Snapshot(listener, None, None, (), preference_error=str(exc))
     try:
+        until, snooze_error = snooze.deadline(), ""
+    except (OSError, ValueError, OverflowError) as exc:
+        until, snooze_error = None, str(exc)
+    try:
         events = tuple(history.recent(limit=20))
     except ERRORS as exc:
-        return Snapshot(listener, recording, muted, (), history_error=str(exc))
-    return Snapshot(listener, recording, muted, events)
+        return Snapshot(
+            listener,
+            recording,
+            muted,
+            (),
+            history_error=str(exc),
+            snoozed_until=until,
+            snooze_error=snooze_error,
+        )
+    return Snapshot(
+        listener, recording, muted, events, snoozed_until=until, snooze_error=snooze_error
+    )
 
 
 def control(action: str) -> Snapshot:
@@ -104,3 +120,11 @@ def recording(enabled: bool) -> Snapshot:
 
 def check_setup() -> dict:
     return diagnostics.report()
+
+
+def snooze_for(minutes: int | None) -> Snapshot:
+    if minutes is None:
+        snooze.resume()
+    else:
+        snooze.start(minutes)
+    return snapshot()

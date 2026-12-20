@@ -8,6 +8,8 @@ from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import snooze
+
 SOURCES = ("ai", "personal", "classic")
 MAX_EVENTS = 10_000
 RETENTION_SECONDS = 30 * 86400
@@ -98,6 +100,13 @@ def _prune(db, now: float) -> None:
     )
 
 
+def _snoozed() -> bool:
+    try:
+        return snooze.deadline() is not None
+    except (OSError, ValueError, OverflowError):
+        return True
+
+
 def observe(events: Sequence[Event]) -> bool:
     """Store confirmed events if enabled and return whether desktop alerts are allowed.
 
@@ -107,7 +116,7 @@ def observe(events: Sequence[Event]) -> bool:
     try:
         with _database(timeout=0.05) as db:
             if db is None:
-                return True
+                return not _snoozed()
             db.execute("BEGIN IMMEDIATE")
             recording, muted = _preferences(db)
             if recording and events:
@@ -117,7 +126,8 @@ def observe(events: Sequence[Event]) -> bool:
                     [(now, e.sound, e.source, float(e.score)) for e in events],
                 )
                 _prune(db, now)
-            return not muted
+            # Check separately after recording so invalid snooze cannot discard events.
+            return not muted and not _snoozed()
     except (OSError, ValueError, sqlite3.Error) as exc:
         print(f"Ollie history unavailable; desktop alerts skipped: {exc}", flush=True)
         return False
@@ -127,7 +137,7 @@ def desktop_allowed() -> bool:
     """Recheck immediately before delivering a queued desktop notification."""
     try:
         with _database(timeout=0.05) as db:
-            return not _preferences(db)[1]
+            return not _preferences(db)[1] and not _snoozed()
     except (OSError, ValueError, sqlite3.Error):
         return False
 
