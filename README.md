@@ -576,3 +576,10 @@ This starts only the control panel. Service autostart remains a separate opt-in
 through `ollie service enable`. No desktop configuration is changed automatically.
 Qt's Wayland/X11 platform libraries and a tray host are provided by your desktop.
 If the tray host is absent, all controls remain available in the window.
+
+### Desktop settings
+
+Open Settings in the desktop window to search AI labels, add or remove watched
+sounds, tune threshold/cooldown/filter and select a microphone. Rule editing
+requires installed YAMNet labels. Changes use the existing CLI preference files.
+Restart listening after saving; settings do not silently restart capture.

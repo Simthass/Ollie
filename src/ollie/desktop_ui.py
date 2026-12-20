@@ -113,6 +113,9 @@ class Window(QMainWindow):
         heading.addStretch()
         self.setup_button = QPushButton("Check setup")
         self.setup_button.clicked.connect(lambda: self.submit("diagnostics", state.check_setup))
+        settings_button = QPushButton("Settings")
+        settings_button.clicked.connect(self.open_settings)
+        heading.addWidget(settings_button)
         heading.addWidget(self.setup_button)
         layout.addLayout(heading)
 
@@ -194,6 +197,11 @@ class Window(QMainWindow):
         self.refresh_timer.timeout.connect(self.refresh)
         self.refresh_timer.start()
         self.refresh()
+
+    def open_settings(self) -> None:
+        from .settings_ui import SettingsDialog
+
+        SettingsDialog(self).exec()
 
     def open(self) -> None:
         self.showNormal()
