@@ -189,6 +189,9 @@ class Window(QMainWindow):
         profiles_button = QPushButton("Sound profiles")
         profiles_button.clicked.connect(self.open_profiles)
         footer.addWidget(profiles_button)
+        presets_button = QPushButton("Presets")
+        presets_button.clicked.connect(self.open_presets)
+        footer.addWidget(presets_button)
         footer.addStretch()
         quit_button = QPushButton("Quit desktop")
         quit_button.clicked.connect(self.quit)
@@ -236,6 +239,11 @@ class Window(QMainWindow):
         from .insights_ui import InsightsDialog
 
         InsightsDialog(self).exec()
+
+    def open_presets(self) -> None:
+        from .preset_ui import PresetDialog
+
+        PresetDialog(self).exec()
 
     def open_profiles(self) -> None:
         from .profile_ui import ProfileDialog

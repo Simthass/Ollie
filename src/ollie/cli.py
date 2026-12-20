@@ -22,6 +22,7 @@ from . import (
     models,
     monitor,
     personal,
+    presets,
     profile_library,
     profiles,
     rules,
@@ -490,6 +491,14 @@ def main(argv: list[str] | None = None) -> int:
         choices=range(1, 11),
         help="With --ai or --personal, limit alerts per window (default 3)",
     )
+    preset = commands.add_parser("preset", help="Manage named AI watch-rule presets")
+    actions = preset.add_subparsers(dest="preset_action", required=True)
+    actions.add_parser("list")
+    for action in ("save", "use", "remove"):
+        command = actions.add_parser(action)
+        command.add_argument("name")
+        if action == "save":
+            command.add_argument("--replace", action="store_true")
     library = commands.add_parser("profile", help="Manage portable sound profiles")
     actions = library.add_subparsers(dest="profile_action", required=True)
     rename = actions.add_parser("rename")
@@ -526,6 +535,17 @@ def main(argv: list[str] | None = None) -> int:
             from .desktop import run
 
             return run(tray_only=args.tray)
+        if args.command == "preset":
+            if args.preset_action == "list":
+                print("\n".join(presets.names()))
+            elif args.preset_action == "save":
+                presets.save(args.name, replace=args.replace)
+            elif args.preset_action == "use":
+                presets.use(args.name)
+                print("Preset applied. Restart the listener.")
+            else:
+                presets.remove(args.name)
+            return 0
         if args.command == "profile":
             if args.profile_action == "rename":
                 profile_library.rename(args.old, args.new, args.personal)

@@ -681,3 +681,19 @@ ollie profile rename "Front door" "Doorbell" --personal
 Import refuses overwrites unless explicitly given --replace. Backups include
 learned features, which may be sensitive; keep them private. No WAV audio is
 included.
+
+### Listening presets
+
+Save named AI watch-rule sets for different environments, then apply them later.
+
+```bash
+ollie preset save Focus
+ollie preset list
+ollie preset use Focus
+ollie preset remove Focus
+```
+
+Presets are also available from the desktop window. Applying one replaces
+the active AI watch rules (thresholds, cooldowns, filtering and per-sound
+notification flags). It does not change microphone selection, private history
+preferences, learned sounds or the service. Restart listening afterwards.
