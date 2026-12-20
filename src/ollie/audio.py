@@ -61,13 +61,13 @@ def capture_lock():
 
 
 @contextmanager
-def microphone(device: devices.Selector = None):
-    with capture_lock(), _microphone(device) as stream:
+def microphone(device: devices.Selector = None, *, announce: bool = True):
+    with capture_lock(), _microphone(device, announce=announce) as stream:
         yield stream
 
 
 @contextmanager
-def _microphone(device: devices.Selector = None):
+def _microphone(device: devices.Selector = None, *, announce: bool = True):
     sd = devices.backend()
     selected = devices.select(devices.inputs(sd), device)
     try:
@@ -75,11 +75,12 @@ def _microphone(device: devices.Selector = None):
         with sd.InputStream(
             device=selected.index, samplerate=rate, channels=channels, dtype="float32"
         ) as stream:
-            print(
-                f"Microphone active: {selected.name} ({selected.host_api}, "
-                f"{rate} Hz, {channels} ch). Press Ctrl+C to stop.",
-                flush=True,
-            )
+            if announce:
+                print(
+                    f"Microphone active: {selected.name} ({selected.host_api}, "
+                    f"{rate} Hz, {channels} ch). Press Ctrl+C to stop.",
+                    flush=True,
+                )
             yield MicrophoneReader(stream, rate, channels)
     except sd.PortAudioError as exc:
         raise RuntimeError(f"Check input {selected.name!r}. {exc}") from exc

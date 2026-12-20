@@ -461,6 +461,60 @@ the unit using the same listener options and restart once to pass that
 directory to the service. Standard installations use the same default
 state directory.
 
+## Live audio monitoring and diagnostics
+
+Run the real-time microphone meter to inspect input levels before listening.
+No model is needed for the meter.
+
+```bash
+ollie monitor
+ollie monitor --seconds 10
+ollie monitor --device 2 --seconds 5
+ollie monitor --seconds 5 --json > audio-metrics.jsonl
+```
+
+Stop with Ctrl+C. The meter uses the normal microphone selection, capture
+lock and mono 16 kHz conversion. Stop another Ollie listener or service
+before running it. It processes five 200 ms blocks per second of audio,
+without classification, notifications, history writes or saved recordings.
+
+- RMS dBFS measures average signal strength and peak dBFS the loudest sample.
+  A value of 0 dBFS is full scale; lower values are quieter. Digital silence
+  appears as silence in the terminal and null in JSON.
+- Near clipping indicates samples at or above 99% of full scale after
+  conversion. Quiet indicates a peak below 0.001 of full scale. These are
+  signal warnings, not calibrated sound pressure levels.
+- Dropped blocks are excluded from level statistics. A completed meter with
+  no usable audio returns an error. Read time includes waiting for audio
+  and resampling; it is not end-to-end capture latency.
+
+A bounded invocation requests the specified duration in audio blocks.
+Elapsed wall-clock time can differ slightly. JSON output contains one object
+per block and one final summary, with exit status 130 if interrupted.
+
+To diagnose the local setup without recording audio:
+
+```bash
+ollie doctor
+ollie doctor --inference
+ollie doctor --device 2 --json > ollie-diagnostics.json
+```
+
+The doctor reports the OS and package version, selected input and supported
+capture format, AI runtime package, verified model files, saved AI rules,
+notification prerequisites, user service state and history/mute settings.
+The optional inference check runs YAMNet on synthetic silence and reports
+the result and inference time. It never downloads a model. No service or
+preference is changed, and no notification is delivered.
+
+Warnings describe optional or unverified capabilities. An absent optional
+AI model or inactive optional service is a warning; invalid configuration,
+unavailable audio input, corrupt model or failed service is a failure. The
+command exits with status 1 when any check fails. Device capability and
+notification prerequisite checks do not prove real capture or delivery.
+Reports may include device names and local error paths; review them before
+sharing.
+
 ## Development
 
 ```bash

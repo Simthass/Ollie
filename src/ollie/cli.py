@@ -11,7 +11,19 @@ from pathlib import Path
 
 import numpy as np
 
-from . import catalog, devices, evaluation, history, models, personal, profiles, rules, service
+from . import (
+    catalog,
+    devices,
+    diagnostics,
+    evaluation,
+    history,
+    models,
+    monitor,
+    personal,
+    profiles,
+    rules,
+    service,
+)
 from .audio import _input_format, microphone, notify
 from .detection import HOP, RATE, SAMPLES, WINDOW, features, match
 from .live import listen_ai
@@ -362,6 +374,18 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     add_preferences(commands)
     add_devices(commands)
+    meter = commands.add_parser(
+        "monitor", help="Show live microphone levels and capture health"
+    )
+    meter.add_argument("--device", type=devices.selector)
+    meter.add_argument("--seconds", type=int, help="Stop after N seconds (1–3600)")
+    meter.add_argument("--json", action="store_true", help="Stream newline-delimited JSON")
+    doctor = commands.add_parser("doctor", help="Check local audio, AI and desktop setup")
+    doctor.add_argument("--device", type=devices.selector)
+    doctor.add_argument(
+        "--inference", action="store_true", help="Run a local YAMNet silence test"
+    )
+    doctor.add_argument("--json", action="store_true")
     add_history_commands(commands)
     check = add_measurements(commands)
     background = commands.add_parser("service", help="Manage the systemd user listener")
@@ -446,6 +470,23 @@ def main(argv: list[str] | None = None) -> int:
         )
     args = parser.parse_args(argv)
     try:
+        if args.command == "monitor":
+            return monitor.run(args.device, args.seconds, json_lines=args.json)
+        if args.command == "doctor":
+            result = diagnostics.report(args.device, verify=args.inference)
+            if args.json:
+                print(json.dumps(result, ensure_ascii=False))
+            else:
+                for check in result["checks"]:
+                    print(f"[{check['status'].upper():4}] {check['name']}: {check['detail']}")
+                    if check["action"]:
+                        print(f"       {check['action']}")
+                counts = result["summary"]
+                print(
+                    f"{counts['pass']} passed • {counts['warn']} warnings • "
+                    f"{counts['fail']} failures"
+                )
+            return int(result["summary"]["fail"] > 0)
         if args.command == "devices":
             manage_devices(args)
             return 0
