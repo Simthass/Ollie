@@ -17,6 +17,7 @@ from . import (
     diagnostics,
     evaluation,
     history,
+    insights,
     models,
     monitor,
     personal,
@@ -254,6 +255,11 @@ def add_history_commands(commands) -> None:
     events.add_argument("--source", choices=history.SOURCES)
     events.add_argument("--hours", type=float, help="Show events from the last N hours")
     events.add_argument("--json", action="store_true")
+    report = commands.add_parser("insights", help="Summarize or export local sound events")
+    report.add_argument("--hours", type=float, default=24)
+    report.add_argument("--source", choices=history.SOURCES)
+    report.add_argument("--sound", help="Exact sound name")
+    report.add_argument("--format", choices=("text", "json", "csv"), default="text")
     notifications = commands.add_parser("notifications", help="Control desktop pop-ups")
     notifications.add_argument("action", choices=("mute", "unmute", "status"))
 
@@ -478,6 +484,21 @@ def main(argv: list[str] | None = None) -> int:
             from .desktop import run
 
             return run(tray_only=args.tray)
+        if args.command == "insights":
+            import sys
+
+            events = insights.query(args.hours, args.source, args.sound)
+            if args.format == "csv":
+                insights.export_csv(events, sys.stdout)
+            else:
+                report = insights.summarize(events)
+                if args.format == "json":
+                    print(json.dumps(report, ensure_ascii=False))
+                else:
+                    print(f"{report['total']} saved detections")
+                    for sound in report["sounds"]:
+                        print(f"{sound['count']:>5}  {sound['source']:<8}  {sound['sound']}")
+            return 0
         if args.command == "monitor":
             return monitor.run(args.device, args.seconds, json_lines=args.json)
         if args.command == "doctor":

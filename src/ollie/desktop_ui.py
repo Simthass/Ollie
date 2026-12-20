@@ -145,7 +145,13 @@ class Window(QMainWindow):
         layout.addWidget(self.history_box)
         layout.addWidget(label("Muting does not stop microphone capture.", "mutedText"))
 
-        layout.addWidget(label("Recent sound events"))
+        recent_heading = QHBoxLayout()
+        recent_heading.addWidget(label("Recent sound events"))
+        recent_heading.addStretch()
+        insights_button = QPushButton("View history")
+        insights_button.clicked.connect(self.open_insights)
+        recent_heading.addWidget(insights_button)
+        layout.addLayout(recent_heading)
         self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels(["Time", "Sound", "Source", "Score"])
         self.table.verticalHeader().hide()
@@ -197,6 +203,11 @@ class Window(QMainWindow):
         self.refresh_timer.timeout.connect(self.refresh)
         self.refresh_timer.start()
         self.refresh()
+
+    def open_insights(self) -> None:
+        from .insights_ui import InsightsDialog
+
+        InsightsDialog(self).exec()
 
     def open_settings(self) -> None:
         from .settings_ui import SettingsDialog

@@ -583,3 +583,18 @@ Open Settings in the desktop window to search AI labels, add or remove watched
 sounds, tune threshold/cooldown/filter and select a microphone. Rule editing
 requires installed YAMNet labels. Changes use the existing CLI preference files.
 Restart listening after saving; settings do not silently restart capture.
+
+### Sound event insights
+
+Use View history in the desktop window to filter saved detections by time, source
+and exact sound. The CLI provides matching summaries and CSV export:
+
+```bash
+ollie insights --hours 168
+ollie insights --source ai --format json
+ollie insights --hours 720 --format csv > detections.csv
+```
+
+Exports contain only existing saved event metadata; no audio is captured or
+exported. Counts are detections, not measured recognition accuracy. CSV text
+starting with spreadsheet formula characters is escaped.
