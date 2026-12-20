@@ -630,3 +630,29 @@ if capture continues reporting gaps without usable windows, or stale when
 updates stop. No raw samples, device names or events are included. The heartbeat
 is removed on normal shutdown; a crash can leave stale metadata. Exit status
 is zero only when fresh processing is reported.
+
+### Linux application launcher
+
+With the desktop extra installed in your virtual environment, register Ollie
+in your application menu:
+
+```bash
+ollie launcher install
+ollie launcher status
+```
+
+The launcher uses the Python interpreter from your active installation, so
+reinstall the entry if you move the virtual environment. It launches the GUI,
+never the microphone service. To opt into launching the control panel at login
+on desktops supporting XDG autostart:
+
+```bash
+ollie launcher install --autostart
+ollie launcher remove --autostart
+ollie launcher remove
+```
+
+Hyprland installations without an XDG autostart runner can use the exec-once
+configuration described earlier. Launcher removal does not remove preferences,
+history, learned profiles or the systemd listener. Existing unmanaged entries
+and symbolic links are never deliberately overwritten.

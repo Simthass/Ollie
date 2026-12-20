@@ -18,6 +18,7 @@ from . import (
     evaluation,
     history,
     insights,
+    launcher,
     models,
     monitor,
     personal,
@@ -401,6 +402,13 @@ def main(argv: list[str] | None = None) -> int:
     desktop.add_argument(
         "--tray", action="store_true", help="Start hidden if tray is available"
     )
+    launch = commands.add_parser("launcher", help="Manage the Linux application launcher")
+    launch.add_argument("action", choices=("install", "remove", "status"))
+    launch.add_argument(
+        "--autostart",
+        action="store_true",
+        help="Manage the optional login control-panel launcher instead",
+    )
     add_preferences(commands)
     add_devices(commands)
     meter = commands.add_parser(
@@ -505,6 +513,9 @@ def main(argv: list[str] | None = None) -> int:
             from .desktop import run
 
             return run(tray_only=args.tray)
+        if args.command == "launcher":
+            launcher.manage(args.action, autostart=args.autostart)
+            return 0
         if args.command == "health":
             report = runtime.status()
             if args.json:
