@@ -153,6 +153,8 @@ class Window(QMainWindow):
         self.snooze_button.setMenu(self.snooze_menu)
         mute_row.addWidget(self.snooze_button)
         layout.addLayout(mute_row)
+        self.quiet_note = label("", "mutedText")
+        layout.addWidget(self.quiet_note)
         self.snooze_note = label("", "mutedText")
         layout.addWidget(self.snooze_note)
         layout.addWidget(self.history_box)
@@ -231,6 +233,43 @@ class Window(QMainWindow):
                 f"{minutes} minutes", lambda checked=False, m=minutes: self.snooze_for(m)
             )
         menu.addAction("End snooze", lambda: self.snooze_for(None))
+        menu.addAction("Quiet hours…", self.edit_quiet)
+
+    def edit_quiet(self) -> None:
+        from PySide6.QtCore import QTime
+        from PySide6.QtWidgets import QFormLayout, QTimeEdit
+
+        from . import quiet
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Daily quiet hours")
+        form = QFormLayout(dialog)
+        enabled = QCheckBox("Enable daily quiet hours")
+        start = QTimeEdit(QTime(22, 0))
+        end = QTimeEdit(QTime(7, 0))
+        start.setDisplayFormat("HH:mm")
+        end.setDisplayFormat("HH:mm")
+        try:
+            saved = quiet.load()
+            if saved:
+                enabled.setChecked(True)
+                start.setTime(QTime.fromString(saved.start, "HH:mm"))
+                end.setTime(QTime.fromString(saved.end, "HH:mm"))
+        except (OSError, ValueError):
+            form.addRow(label("Settings unreadable. Save to repair or disable."))
+        form.addRow(enabled)
+        form.addRow("Start (local time)", start)
+        form.addRow("End (local time)", end)
+        save = QPushButton("Save")
+        save.clicked.connect(dialog.accept)
+        form.addRow(save)
+        self.refresh_timer.stop()
+        accepted = dialog.exec()
+        self.refresh_timer.start()
+        if accepted:
+            begin = start.time().toString("HH:mm") if enabled.isChecked() else None
+            finish = end.time().toString("HH:mm") if enabled.isChecked() else None
+            self.submit("quiet hours", lambda: state.set_quiet(begin, finish))
 
     def snooze_for(self, minutes) -> None:
         self.submit("snooze", lambda: state.snooze_for(minutes))
@@ -379,7 +418,8 @@ class Window(QMainWindow):
             mute = "snoozed"
         else:
             self.snooze_note.setText("")
-        self.tray.setToolTip(f"Ollie — {title} · {mute}")
+        self.quiet_note.setText(current.quiet_status)
+        self.tray.setToolTip(f"Ollie — {title} · {mute} · {current.quiet_status}")
         self.table.setRowCount(len(current.events))
         for row, event in enumerate(current.events):
             for col, value in enumerate(event_row(event)):

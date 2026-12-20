@@ -8,7 +8,7 @@ from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import snooze
+from . import quiet, snooze
 
 SOURCES = ("ai", "personal", "classic")
 MAX_EVENTS = 10_000
@@ -102,7 +102,7 @@ def _prune(db, now: float) -> None:
 
 def _snoozed() -> bool:
     try:
-        return snooze.deadline() is not None
+        return snooze.deadline() is not None or quiet.active()
     except (OSError, ValueError, OverflowError):
         return True
 

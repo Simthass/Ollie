@@ -25,6 +25,7 @@ from . import (
     presets,
     profile_library,
     profiles,
+    quiet,
     rules,
     runtime,
     service,
@@ -427,6 +428,13 @@ def main(argv: list[str] | None = None) -> int:
     doctor.add_argument("--json", action="store_true")
     health = commands.add_parser("health", help="Show live listener capture health")
     health.add_argument("--json", action="store_true")
+    quiet_command = commands.add_parser("quiet", help="Set daily notification quiet hours")
+    actions = quiet_command.add_subparsers(dest="quiet_action", required=True)
+    setting = actions.add_parser("set")
+    setting.add_argument("start")
+    setting.add_argument("end")
+    actions.add_parser("status")
+    actions.add_parser("off")
     add_history_commands(commands)
     check = add_measurements(commands)
     background = commands.add_parser("service", help="Manage the systemd user listener")
@@ -535,6 +543,13 @@ def main(argv: list[str] | None = None) -> int:
             from .desktop import run
 
             return run(tray_only=args.tray)
+        if args.command == "quiet":
+            if args.quiet_action == "set":
+                quiet.set_hours(args.start, args.end)
+            elif args.quiet_action == "off":
+                quiet.off()
+            print(quiet.description())
+            return 0
         if args.command == "preset":
             if args.preset_action == "list":
                 print("\n".join(presets.names()))

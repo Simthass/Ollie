@@ -697,3 +697,16 @@ Presets are also available from the desktop window. Applying one replaces
 the active AI watch rules (thresholds, cooldowns, filtering and per-sound
 notification flags). It does not change microphone selection, private history
 preferences, learned sounds or the service. Restart listening afterwards.
+
+### Daily quiet hours
+
+```bash
+ollie quiet set 22:00 07:00
+ollie quiet status
+ollie quiet off
+```
+
+The interval follows the machine's local time, including overnight schedules.
+The start is inclusive and the end exclusive. Edit quiet hours using the
+desktop Snooze menu. Scheduled suppression is independent of snooze and
+permanent mute, and never stops capture or opted-in detection history.

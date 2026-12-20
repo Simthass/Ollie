@@ -5,7 +5,7 @@ import sqlite3
 import subprocess
 from dataclasses import dataclass, field
 
-from . import diagnostics, history, runtime, service, snooze
+from . import diagnostics, history, quiet, runtime, service, snooze
 
 TRANSITIONING = ("activating", "deactivating", "reloading")
 STATES = ("active", "inactive", "failed", *TRANSITIONING)
@@ -37,6 +37,7 @@ class Snapshot:
     snoozed_until: float | None = None
     snooze_error: str = ""
     health: dict = field(default_factory=dict)
+    quiet_status: str = ""
 
 
 def _systemctl(*args: str, timeout: int = 3) -> subprocess.CompletedProcess:
@@ -72,9 +73,21 @@ def snapshot() -> Snapshot:
     listener = listener_state()
     health = runtime.status()
     try:
+        quiet_status = quiet.description()
+    except (OSError, ValueError) as exc:
+        quiet_status = f"Quiet hours unavailable; alerts suppressed: {exc}"
+    try:
         recording, muted = history.preferences()
     except ERRORS as exc:
-        return Snapshot(listener, None, None, (), preference_error=str(exc), health=health)
+        return Snapshot(
+            listener,
+            None,
+            None,
+            (),
+            preference_error=str(exc),
+            health=health,
+            quiet_status=quiet_status,
+        )
     try:
         until, snooze_error = snooze.deadline(), ""
     except (OSError, ValueError, OverflowError) as exc:
@@ -91,6 +104,7 @@ def snapshot() -> Snapshot:
             snoozed_until=until,
             snooze_error=snooze_error,
             health=health,
+            quiet_status=quiet_status,
         )
     return Snapshot(
         listener,
@@ -100,6 +114,7 @@ def snapshot() -> Snapshot:
         snoozed_until=until,
         snooze_error=snooze_error,
         health=health,
+        quiet_status=quiet_status,
     )
 
 
@@ -136,4 +151,12 @@ def snooze_for(minutes: int | None) -> Snapshot:
         snooze.resume()
     else:
         snooze.start(minutes)
+    return snapshot()
+
+
+def set_quiet(start: str | None, end: str | None) -> Snapshot:
+    if start is None or end is None:
+        quiet.off()
+    else:
+        quiet.set_hours(start, end)
     return snapshot()
