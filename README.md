@@ -614,3 +614,19 @@ Snooze expires automatically, even across listener restarts. It never stops
 capture or disables opted-in event history. Ending snooze does not override
 permanent mute; use notifications unmute separately. Unreadable snooze settings
 suppress desktop alerts until repaired with resume.
+
+### Live listener health
+
+```bash
+ollie health
+ollie health --json
+```
+
+The running listener publishes a small atomic heartbeat every two seconds,
+including processing-window count, capture-gap count and freshness. The desktop
+shows this alongside systemd status. A fresh processing heartbeat confirms
+recent processing, not detection accuracy or audibility. It becomes degraded
+if capture continues reporting gaps without usable windows, or stale when
+updates stop. No raw samples, device names or events are included. The heartbeat
+is removed on normal shutdown; a crash can leave stale metadata. Exit status
+is zero only when fresh processing is reported.

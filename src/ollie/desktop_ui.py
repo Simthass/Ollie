@@ -332,7 +332,13 @@ class Window(QMainWindow):
         color = COLORS.get(service.state, "#c2c8c8")
         self.status.setText(title)
         self.status.setStyleSheet(f"color: {color};")
-        self.detail.setText(service.detail)
+        health = current.health
+        detail = service.detail
+        if health:
+            detail += f" · Capture: {health['state']}"
+            if "gaps" in health:
+                detail += f" · {health['frames']} frames, {health['gaps']} gaps"
+        self.detail.setText(detail)
         self.tray.setIcon(icon(color))
         mute = (
             "notifications unknown"

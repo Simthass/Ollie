@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from . import devices, history, personal, rules
+from . import devices, history, personal, rules, runtime
 from .audio import desktop_alert, microphone
 from .filtering import AlertFilter
 from .noise import denoise
@@ -77,8 +77,22 @@ def listen_ai(
     # A slow notification daemon must not stall capture or grow an unbounded queue.
     pending = deque()
     capture = microphone() if device is None else microphone(device)
-    with ThreadPoolExecutor(max_workers=1) as worker, capture as stream:
-        for patch in windows(stream, alerts.reset_evidence):
+    source = (
+        "combined"
+        if use_builtin and matcher is not None
+        else ("ai" if use_builtin else "personal")
+    )
+    with (
+        ThreadPoolExecutor(max_workers=1) as worker,
+        capture as stream,
+        runtime.session(source) as heartbeat,
+    ):
+
+        def on_gap():
+            alerts.reset_evidence()
+            heartbeat.tick(gap=True)
+
+        for patch in windows(stream, on_gap):
             frame = score_window(
                 engine,
                 patch,
@@ -86,6 +100,7 @@ def listen_ai(
                 matcher=matcher,
                 reduce_noise=reduce_noise,
             )
+            heartbeat.tick()
             if show_scores:
                 top = list(np.argsort(-frame[:offset])[:3])
                 top.extend(offset + np.argsort(-frame[offset:])[:3])

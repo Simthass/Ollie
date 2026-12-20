@@ -23,6 +23,7 @@ from . import (
     personal,
     profiles,
     rules,
+    runtime,
     service,
     snooze,
 )
@@ -84,14 +85,18 @@ def listen(threshold: float, device: devices.Selector = None) -> None:
     print("Listening for", ", ".join(known))
     cooldown = {}
     audio = np.zeros(WINDOW, dtype=np.float32)
-    with microphone() if device is None else microphone(device) as stream:
+    capture = microphone() if device is None else microphone(device)
+    with capture as stream, runtime.session("classic") as heartbeat:
         while True:
             chunk, overflow = stream.read(HOP)
             if overflow:
+                heartbeat.tick(gap=True)
                 audio.fill(0)
             audio = np.roll(audio, -HOP)
             audio[-HOP:] = chunk[:, 0]
             result = match(audio, known, threshold)
+            if not overflow:
+                heartbeat.tick()
             if result:
                 name, score = result
                 now = time.monotonic()
@@ -410,6 +415,8 @@ def main(argv: list[str] | None = None) -> int:
         "--inference", action="store_true", help="Run a local YAMNet silence test"
     )
     doctor.add_argument("--json", action="store_true")
+    health = commands.add_parser("health", help="Show live listener capture health")
+    health.add_argument("--json", action="store_true")
     add_history_commands(commands)
     check = add_measurements(commands)
     background = commands.add_parser("service", help="Manage the systemd user listener")
@@ -498,6 +505,18 @@ def main(argv: list[str] | None = None) -> int:
             from .desktop import run
 
             return run(tray_only=args.tray)
+        if args.command == "health":
+            report = runtime.status()
+            if args.json:
+                print(json.dumps(report))
+            else:
+                print(f"Listener: {report['state']}")
+                if "frames" in report:
+                    print(
+                        f"Source: {report['source']} • frames: {report['frames']} "
+                        f"• gaps: {report['gaps']} • heartbeat: {report['age_seconds']}s ago"
+                    )
+            return 0 if report["state"] == "processing" else 1
         if args.command == "insights":
             import sys
 
