@@ -530,3 +530,49 @@ Tests use synthesized audio and simulated microphone input. For a hardware check
 record a real chime, listen for a repeat, then check for unwanted alerts during normal use.
 
 Licensed under Apache 2.0.
+
+## Desktop window and system tray
+
+The optional Qt desktop uses the same local service, event history and notification
+preferences as the CLI. It does not open the microphone, install a service, or
+enable sound history on launch.
+
+```bash
+source .venv/bin/activate
+python -m pip install -e '.[dev,ai,desktop]'
+ollie desktop
+```
+
+For service controls, install the existing user unit first (this does not start it):
+
+```bash
+ollie service install --source ai
+ollie desktop --tray
+```
+
+- Start or stop the user service from the window or tray menu. The status reflects
+  systemd, not a verified microphone stream. Use `ollie doctor --inference` to
+  investigate setup and `ollie monitor` when no listener is capturing.
+- Mute desktop notifications without stopping listening or changing event history.
+- Toggle opt-in event history and view the last 20 saved detections.
+  Turning history off does not delete previous events; use `ollie history clear`
+  to remove them. Scores are not probabilities.
+- Check setup opens the same read-only report as `ollie doctor` (without inference).
+- Service and preference operations run off the UI thread; the status refreshes
+  every four seconds. History and settings are shared with the CLI.
+- Closing the window hides it if a system tray is available. Quit desktop exits
+  the control panel without stopping the background listener. Without a tray,
+  the window opens normally even when `--tray` is supplied.
+
+On Hyprland, enable a tray module in your bar (for example Waybar's tray module).
+If desired, launch the UI at login with this line in your Hyprland configuration,
+substituting your repository's absolute path:
+
+```ini
+exec-once = /absolute/path/to/Ollie/.venv/bin/ollie desktop --tray
+```
+
+This starts only the control panel. Service autostart remains a separate opt-in
+through `ollie service enable`. No desktop configuration is changed automatically.
+Qt's Wayland/X11 platform libraries and a tray host are provided by your desktop.
+If the tray host is absent, all controls remain available in the window.

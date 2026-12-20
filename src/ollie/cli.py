@@ -372,6 +372,10 @@ def main(argv: list[str] | None = None) -> int:
         "--version", action="version", version=f"Ollie {version('ollie-desktop')}"
     )
     commands = parser.add_subparsers(dest="command", required=True)
+    desktop = commands.add_parser("desktop", help="Open desktop and system tray controls")
+    desktop.add_argument(
+        "--tray", action="store_true", help="Start hidden if tray is available"
+    )
     add_preferences(commands)
     add_devices(commands)
     meter = commands.add_parser(
@@ -470,6 +474,10 @@ def main(argv: list[str] | None = None) -> int:
         )
     args = parser.parse_args(argv)
     try:
+        if args.command == "desktop":
+            from .desktop import run
+
+            return run(tray_only=args.tray)
         if args.command == "monitor":
             return monitor.run(args.device, args.seconds, json_lines=args.json)
         if args.command == "doctor":

@@ -1,0 +1,106 @@
+"""Desktop control surface for the existing user service and local preferences."""
+
+import shutil
+import sqlite3
+import subprocess
+from dataclasses import dataclass
+
+from . import diagnostics, history, service
+
+TRANSITIONING = ("activating", "deactivating", "reloading")
+STATES = ("active", "inactive", "failed", *TRANSITIONING)
+ERRORS = (OSError, RuntimeError, ValueError, sqlite3.Error)
+
+
+@dataclass(frozen=True)
+class ServiceState:
+    state: str
+    detail: str
+
+    @property
+    def can_start(self) -> bool:
+        return self.state in ("inactive", "failed")
+
+    @property
+    def can_stop(self) -> bool:
+        return self.state == "active"
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    listener: ServiceState
+    recording: bool | None
+    muted: bool | None
+    events: tuple[dict, ...]
+    preference_error: str = ""
+    history_error: str = ""
+
+
+def _systemctl(*args: str, timeout: int = 3) -> subprocess.CompletedProcess:
+    binary = shutil.which("systemctl")
+    if binary is None:
+        raise RuntimeError("systemctl is not available.")
+    try:
+        return subprocess.run(
+            [binary, "--user", *args],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("The systemd user manager did not respond in time.") from exc
+
+
+def listener_state() -> ServiceState:
+    try:
+        if not service._managed(service.unit_path()):
+            return ServiceState("missing", "Run ollie service install in your terminal.")
+        result = _systemctl("is-active", service.UNIT)
+        state = result.stdout.strip()
+        if state in STATES and (state != "active" or result.returncode == 0):
+            return ServiceState(state, "User service status. Audio capture is not verified.")
+        return ServiceState("unavailable", "Cannot query the systemd user manager.")
+    except ERRORS as exc:
+        return ServiceState("unavailable", str(exc))
+
+
+def snapshot() -> Snapshot:
+    listener = listener_state()
+    try:
+        recording, muted = history.preferences()
+    except ERRORS as exc:
+        return Snapshot(listener, None, None, (), preference_error=str(exc))
+    try:
+        events = tuple(history.recent(limit=20))
+    except ERRORS as exc:
+        return Snapshot(listener, recording, muted, (), history_error=str(exc))
+    return Snapshot(listener, recording, muted, events)
+
+
+def control(action: str) -> Snapshot:
+    """Never install, enable, or control an unmanaged service from the UI."""
+    if action not in ("start", "stop"):
+        raise ValueError("Unknown listener action.")
+    current = listener_state()
+    allowed = current.can_start if action == "start" else current.can_stop
+    if not allowed:
+        raise RuntimeError(f"Cannot {action} the listener while it is {current.state}.")
+    result = _systemctl(action, service.UNIT, timeout=20)
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or f"Service {action} failed.")
+    return snapshot()
+
+
+def mute(enabled: bool) -> Snapshot:
+    history.set_muted(enabled)
+    return snapshot()
+
+
+def recording(enabled: bool) -> Snapshot:
+    history.set_recording(enabled)
+    return snapshot()
+
+
+def check_setup() -> dict:
+    return diagnostics.report()
