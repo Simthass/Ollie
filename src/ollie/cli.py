@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from . import (
+    calibration,
     catalog,
     devices,
     diagnostics,
@@ -437,6 +438,14 @@ def main(argv: list[str] | None = None) -> int:
     actions.add_parser("off")
     add_history_commands(commands)
     check = add_measurements(commands)
+    calibrate = commands.add_parser("calibrate", help="Compare thresholds on labeled WAV clips")
+    calibrate.add_argument("sound")
+    calibrate.add_argument("directory", type=Path)
+    calibrate.add_argument("--thresholds", nargs="+", type=float)
+    calibrate.add_argument("--personal", action="store_true")
+    calibrate.add_argument("--mode", choices=rules.MODES)
+    calibrate.add_argument("--denoise", action="store_true")
+    calibrate.add_argument("--json", action="store_true")
     background = commands.add_parser("service", help="Manage the systemd user listener")
     actions = background.add_subparsers(dest="action", required=True)
     install = actions.add_parser("install", help="Install or update the unit without starting")
@@ -543,6 +552,27 @@ def main(argv: list[str] | None = None) -> int:
             from .desktop import run
 
             return run(tray_only=args.tray)
+        if args.command == "calibrate":
+            result = calibration.sweep(
+                args.sound,
+                args.directory,
+                args.thresholds,
+                use_personal=args.personal,
+                mode=args.mode,
+                reduce_noise=args.denoise,
+            )
+            if args.json:
+                print(json.dumps(result, allow_nan=False))
+            else:
+                print("Threshold  F1       Recall   False-positive rate")
+                for row in result["candidates"]:
+                    print(
+                        f"{row['threshold']:9g}  {row['f1']:7.1%}  "
+                        f"{row['recall']:7.1%}  {row['false_positive_rate']:7.1%}"
+                    )
+                print(f"Best on supplied clips: {result['best_threshold']:g}")
+                print("No settings changed. Validate against independent clips.")
+            return 0
         if args.command == "quiet":
             if args.quiet_action == "set":
                 quiet.set_hours(args.start, args.end)

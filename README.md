@@ -710,3 +710,22 @@ The interval follows the machine's local time, including overnight schedules.
 The start is inclusive and the end exclusive. Edit quiet hours using the
 desktop Snooze menu. Scheduled suppression is independent of snooze and
 permanent mute, and never stops capture or opted-in detection history.
+
+### Detection threshold calibration
+
+Use separate positive and negative PCM WAV clips (up to 30 seconds per clip
+and 500 clips total) under a directory containing positive/ and negative/.
+Do not reuse training recordings for calibration.
+
+```bash
+ollie calibrate Knock ./clips --thresholds 0.25 0.35 0.5 0.65
+ollie calibrate "Front door" ./clips --personal --json
+```
+
+The sweep reuses one inference per window across up to 20 distinct thresholds
+and applies the same live alert filter. It reports precision, recall, F1,
+false-positive rate and confusion counts in JSON, choosing the highest F1
+on supplied clips (ties favor lower false-positive rate then higher threshold).
+Results are not a guarantee of real-world accuracy. Validate the suggested
+threshold on independent recordings before manually adjusting rules or
+personal similarity. No settings, microphone or event history are touched.
