@@ -741,3 +741,18 @@ The mode is opt-in and mutually exclusive with --denoise. Compare it on your
 own labeled WAVs with evaluate or calibrate --adaptive-noise before relying
 on it; each replay clip begins with a fresh estimator. It is not a guarantee
 of better recognition in every environment.
+
+### Review detection quality
+
+With event history explicitly enabled, open Review in the desktop and mark
+a detection correct, incorrect or clear. CLI equivalents:
+
+```bash
+ollie feedback list
+ollie feedback mark 42 incorrect
+ollie feedback summary --hours 168
+```
+
+Reviews are stored with their events and deleted with history retention/clear.
+Reviewed precision describes only manually reviewed detections, not recall
+or overall accuracy. Ollie does not automatically retrain or change rules.

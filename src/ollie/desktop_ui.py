@@ -165,6 +165,9 @@ class Window(QMainWindow):
         recent_heading.addStretch()
         insights_button = QPushButton("View history")
         insights_button.clicked.connect(self.open_insights)
+        review_button = QPushButton("Review")
+        review_button.clicked.connect(self.open_review)
+        recent_heading.addWidget(review_button)
         recent_heading.addWidget(insights_button)
         layout.addLayout(recent_heading)
         self.table = QTableWidget(0, 4)
@@ -273,6 +276,11 @@ class Window(QMainWindow):
 
     def snooze_for(self, minutes) -> None:
         self.submit("snooze", lambda: state.snooze_for(minutes))
+
+    def open_review(self) -> None:
+        from .feedback_ui import ReviewDialog
+
+        ReviewDialog(self).exec()
 
     def open_insights(self) -> None:
         from .insights_ui import InsightsDialog

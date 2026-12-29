@@ -44,6 +44,7 @@ def _database(*, create: bool = False, timeout: float = 2):
     with closing(sqlite3.connect(uri, uri=True, timeout=timeout)) as db, db:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA secure_delete=ON")
+        db.execute("PRAGMA foreign_keys=ON")
         if create:
             db.execute(
                 """CREATE TABLE IF NOT EXISTS preferences (

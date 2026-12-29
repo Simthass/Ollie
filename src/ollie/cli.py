@@ -17,6 +17,7 @@ from . import (
     devices,
     diagnostics,
     evaluation,
+    feedback,
     history,
     insights,
     launcher,
@@ -437,6 +438,14 @@ def main(argv: list[str] | None = None) -> int:
     setting.add_argument("end")
     actions.add_parser("status")
     actions.add_parser("off")
+    review = commands.add_parser("feedback", help="Review saved detections")
+    actions = review.add_subparsers(dest="feedback_action", required=True)
+    mark = actions.add_parser("mark")
+    mark.add_argument("id", type=int)
+    mark.add_argument("verdict", choices=feedback.VERDICTS)
+    for action in ("list", "summary"):
+        command = actions.add_parser(action)
+        command.add_argument("--hours", type=float, default=24)
     add_history_commands(commands)
     check = add_measurements(commands)
     calibrate = commands.add_parser("calibrate", help="Compare thresholds on labeled WAV clips")
@@ -557,6 +566,14 @@ def main(argv: list[str] | None = None) -> int:
             from .desktop import run
 
             return run(tray_only=args.tray)
+        if args.command == "feedback":
+            if args.feedback_action == "mark":
+                feedback.mark(args.id, args.verdict)
+            elif args.feedback_action == "list":
+                print(json.dumps(feedback.reviewed(args.hours), ensure_ascii=False))
+            else:
+                print(json.dumps(feedback.summary(args.hours), ensure_ascii=False))
+            return 0
         if args.command == "calibrate":
             result = calibration.sweep(
                 args.sound,
