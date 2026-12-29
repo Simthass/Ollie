@@ -9,6 +9,7 @@ import numpy as np
 from . import personal, rules
 from .filtering import AlertFilter
 from .live import score_window
+from .noise import AdaptiveNoise
 from .preprocessing import RATE, read_clip
 from .yamnet import PATCH, STRIDE, Yamnet
 
@@ -50,8 +51,11 @@ def evaluate(
     threshold: float | None = None,
     mode: str | None = None,
     reduce_noise: bool = False,
+    adaptive_noise: bool = False,
 ) -> dict:
     """Test one sound in isolation, starting each file with a fresh alert filter."""
+    if reduce_noise and adaptive_noise:
+        raise ValueError("Choose only one noise reduction mode.")
     clips = _clips(root)
     matcher = personal.Matcher() if use_personal else None
     engine = Yamnet()
@@ -89,10 +93,14 @@ def evaluate(
             )
         positives += expected
         alerts = AlertFilter({index: rule})
+        adaptive = AdaptiveNoise() if adaptive_noise else None
         for start in range(0, len(samples) - PATCH + 1, STRIDE):
+            patch = samples[start : start + PATCH]
+            if adaptive is not None:
+                patch = adaptive.process(patch)
             frame = score_window(
                 engine,
-                samples[start : start + PATCH],
+                patch,
                 use_builtin=not use_personal,
                 matcher=matcher,
                 reduce_noise=reduce_noise,
@@ -111,6 +119,7 @@ def evaluate(
         "threshold": rule.threshold,
         "mode": rule.mode,
         "denoise": reduce_noise,
+        "adaptive_noise": adaptive_noise,
         **metrics(positives - fn, fp, fn, len(clips) - positives - fp),
         "missed": missed,
         "false_alerts": false_alerts,

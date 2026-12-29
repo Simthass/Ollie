@@ -35,3 +35,38 @@ def denoise(samples: np.ndarray) -> np.ndarray:
     # Reconstruct only complete overlapping halves, discarding the padded edges.
     result = (filtered[:-1, HOP:] + filtered[1:, :HOP]).reshape(-1)
     return np.clip(result[: len(audio)], -1, 1).astype(np.float32)
+
+
+class AdaptiveNoise:
+    """Estimate a rolling energy floor, blending stationary-noise suppression.
+
+    Keep scalar levels only. Never gate a window or change detection thresholds.
+    """
+
+    def __init__(self):
+        from collections import deque
+
+        self.levels = deque(maxlen=25)
+
+    def reset(self):
+        self.levels.clear()
+
+    def process(self, samples: np.ndarray) -> np.ndarray:
+        if samples.ndim != 1 or samples.dtype.kind != "f" or not np.isfinite(samples).all():
+            raise ValueError("Expected finite mono floating-point audio.")
+        if not samples.size:
+            return samples.copy()
+        rms = float(np.sqrt(np.mean(np.square(samples, dtype=np.float64))))
+        self.levels.append(rms)
+        # Leave the first few windows untouched while estimating the environment.
+        if len(self.levels) < 5:
+            return samples.copy()
+        floor = float(np.quantile(self.levels, 0.2))
+        strength = np.clip((floor - 0.003) / 0.027, 0, 0.8)
+        # Preserve transients by reducing attenuation when energy exceeds the floor.
+        strength *= min(1.0, floor / max(rms, 1e-9) * 2)
+        if strength <= 0:
+            return samples.copy()
+        return np.asarray(
+            samples * (1 - strength) + denoise(samples) * strength, dtype=np.float32
+        )

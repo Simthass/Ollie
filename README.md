@@ -729,3 +729,15 @@ on supplied clips (ties favor lower false-positive rate then higher threshold).
 Results are not a guarantee of real-world accuracy. Validate the suggested
 threshold on independent recordings before manually adjusting rules or
 personal similarity. No settings, microphone or event history are touched.
+
+### Adaptive noise awareness
+
+Use `ollie listen --ai --adaptive-noise` (or install the service with
+`ollie service install --adaptive-noise`). After a short warm-up Ollie estimates
+a rolling low-percentile RMS floor and blends stationary-noise reduction more
+strongly in louder backgrounds, less strongly on transients. It never gates
+a window and discards its scalar estimates on capture gaps. It retains no audio.
+The mode is opt-in and mutually exclusive with --denoise. Compare it on your
+own labeled WAVs with evaluate or calibrate --adaptive-noise before relying
+on it; each replay clip begins with a fresh estimator. It is not a guarantee
+of better recognition in every environment.

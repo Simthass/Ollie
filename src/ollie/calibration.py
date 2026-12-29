@@ -6,6 +6,7 @@ from pathlib import Path
 from . import evaluation, personal, rules
 from .filtering import AlertFilter
 from .live import score_window
+from .noise import AdaptiveNoise
 from .preprocessing import RATE, read_clip
 from .yamnet import PATCH, STRIDE, Yamnet
 
@@ -21,6 +22,7 @@ def sweep(
     use_personal: bool = False,
     mode: str | None = None,
     reduce_noise: bool = False,
+    adaptive_noise: bool = False,
 ) -> dict:
     defaults = [0.6, 0.7, 0.8, 0.85, 0.9, 0.95] if use_personal else [0.2, 0.35, 0.5, 0.65, 0.8]
     values = sorted(set(defaults if thresholds is None else thresholds))
@@ -29,6 +31,8 @@ def sweep(
     # Validate before loading the model.
     for value in values:
         rules.Rule(threshold=value, mode=mode or "balanced")
+    if reduce_noise and adaptive_noise:
+        raise ValueError("Choose only one noise reduction mode.")
     clips = evaluation._clips(root)
     if len(clips) > MAX_CLIPS:
         raise ValueError(f"Calibration supports up to {MAX_CLIPS} clips.")
@@ -61,11 +65,15 @@ def sweep(
             for value in values
         }
         detected = set()
+        adaptive = AdaptiveNoise() if adaptive_noise else None
         for start in range(0, len(samples) - PATCH + 1, STRIDE):
+            patch = samples[start : start + PATCH]
+            if adaptive is not None:
+                patch = adaptive.process(patch)
             # Inference is shared by all thresholds, not repeated per candidate.
             frame = score_window(
                 engine,
-                samples[start : start + PATCH],
+                patch,
                 use_builtin=not use_personal,
                 matcher=matcher,
                 reduce_noise=reduce_noise,
@@ -86,6 +94,7 @@ def sweep(
         "personal": use_personal,
         "mode": mode,
         "denoise": reduce_noise,
+        "adaptive_noise": adaptive_noise,
         "candidates": rows,
         "best_threshold": best["threshold"],
         "selection": "highest F1, then lowest false-positive rate, then highest threshold",

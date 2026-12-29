@@ -31,12 +31,16 @@ def quoted(value: str) -> str:
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%") + '"'
 
 
-def render(source: str, reduce_noise: bool) -> str:
-    if source == "classic" and reduce_noise:
+def render(source: str, reduce_noise: bool, adaptive_noise: bool = False) -> str:
+    if reduce_noise and adaptive_noise:
+        raise ValueError("Choose only one noise reduction mode.")
+    if source == "classic" and (reduce_noise or adaptive_noise):
         raise ValueError("Noise reduction requires YAMNet.")
     # Preserve the venv path. Resolving its Python symlink would lose the venv.
     python = Path(sys.executable).absolute()
     args = " ".join((*SOURCES[source], *(("--denoise",) if reduce_noise else ())))
+    if adaptive_noise:
+        args += " --adaptive-noise"
     environment = []
     for variable in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"):
         if value := os.environ.get(variable):
@@ -92,8 +96,8 @@ def _run(binary: str, *args: str, check: bool = True) -> int:
     return result.returncode
 
 
-def _install(path: Path, source: str, reduce_noise: bool) -> None:
-    content = render(source, reduce_noise)
+def _install(path: Path, source: str, reduce_noise: bool, adaptive_noise: bool) -> None:
+    content = render(source, reduce_noise, adaptive_noise)
     _managed(path)
     # Ensure a working user manager before changing the local unit.
     _run("systemctl", "daemon-reload")
@@ -111,10 +115,12 @@ def _install(path: Path, source: str, reduce_noise: bool) -> None:
     print("If already running, use ollie service restart to apply changes.")
 
 
-def manage(action: str, *, source: str = "ai", reduce_noise: bool = False) -> int:
+def manage(
+    action: str, *, source: str = "ai", reduce_noise: bool = False, adaptive_noise: bool = False
+) -> int:
     path = unit_path()
     if action == "install":
-        _install(path, source, reduce_noise)
+        _install(path, source, reduce_noise, adaptive_noise)
     elif not _managed(path):
         raise ValueError("No managed service installed. Run ollie service install.")
     elif action == "uninstall":

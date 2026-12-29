@@ -10,7 +10,7 @@ import numpy as np
 from . import devices, history, personal, rules, runtime
 from .audio import desktop_alert, microphone
 from .filtering import AlertFilter
-from .noise import denoise
+from .noise import AdaptiveNoise, denoise
 from .preprocessing import MicrophoneReader
 from .yamnet import PATCH, STRIDE, Yamnet
 
@@ -56,11 +56,15 @@ def listen_ai(
     mode: str | None = None,
     *,
     reduce_noise: bool = False,
+    adaptive_noise: bool = False,
     max_alerts: int = 3,
     use_builtin: bool = True,
     similarity: float | None = None,
     device: devices.Selector = None,
 ) -> None:
+    if adaptive_noise and reduce_noise:
+        raise ValueError("Choose only one noise reduction mode.")
+    adaptive = AdaptiveNoise() if adaptive_noise else None
     matcher = personal.Matcher() if similarity is not None else None
     engine = Yamnet()
     labels = tuple(engine.labels) if use_builtin else ()
@@ -90,9 +94,13 @@ def listen_ai(
 
         def on_gap():
             alerts.reset_evidence()
+            if adaptive is not None:
+                adaptive.reset()
             heartbeat.tick(gap=True)
 
         for patch in windows(stream, on_gap):
+            if adaptive is not None:
+                patch = adaptive.process(patch)
             frame = score_window(
                 engine,
                 patch,

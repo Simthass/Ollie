@@ -235,6 +235,7 @@ def measure(args) -> None:
         threshold=args.similarity if args.personal else args.threshold,
         mode=args.mode,
         reduce_noise=args.denoise,
+        adaptive_noise=args.adaptive_noise,
     )
     if args.json:
         print(json.dumps(result))
@@ -546,7 +547,11 @@ def main(argv: list[str] | None = None) -> int:
             action="store_true",
             help="Reduce steady background noise before YAMNet scoring",
         )
+    for command in (listener, check, calibrate, install):
+        command.add_argument("--adaptive-noise", action="store_true")
     args = parser.parse_args(argv)
+    if getattr(args, "adaptive_noise", False) and args.denoise:
+        parser.error("Choose only one noise reduction mode.")
     try:
         if args.command == "desktop":
             from .desktop import run
@@ -560,6 +565,7 @@ def main(argv: list[str] | None = None) -> int:
                 use_personal=args.personal,
                 mode=args.mode,
                 reduce_noise=args.denoise,
+                adaptive_noise=args.adaptive_noise,
             )
             if args.json:
                 print(json.dumps(result, allow_nan=False))
@@ -662,7 +668,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "service":
             if args.action == "install":
                 return service.manage(
-                    args.action, source=args.source, reduce_noise=args.denoise
+                    args.action,
+                    source=args.source,
+                    reduce_noise=args.denoise,
+                    adaptive_noise=args.adaptive_noise,
                 )
             return service.manage(args.action)
         if args.command in ("benchmark", "evaluate"):
@@ -711,12 +720,20 @@ def main(argv: list[str] | None = None) -> int:
                 args.show_scores,
                 args.mode,
                 reduce_noise=args.denoise,
+                adaptive_noise=args.adaptive_noise,
                 max_alerts=args.max_alerts or 3,
                 use_builtin=args.ai,
                 similarity=(args.similarity or personal.SIMILARITY) if args.personal else None,
                 device=args.device,
             )
-        elif args.watch or args.show_scores or args.mode or args.denoise or args.max_alerts:
+        elif (
+            args.watch
+            or args.show_scores
+            or args.mode
+            or args.denoise
+            or args.max_alerts
+            or args.adaptive_noise
+        ):
             parser.error("Use --ai for watch or --ai/--personal for AI options.")
         else:
             listen(args.threshold or 0.85, args.device)
