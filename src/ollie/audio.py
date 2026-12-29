@@ -7,7 +7,7 @@ import subprocess
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import devices, history
+from . import alert_budget, devices, history
 from .preprocessing import RATE, MicrophoneReader, validate_format
 
 
@@ -96,7 +96,7 @@ def desktop_alert(name: str) -> None:
     if not history.desktop_allowed():
         return
     binary = shutil.which("notify-send")
-    if binary:
+    if binary and alert_budget.allow():
         try:
             subprocess.run([binary, "Ollie", f"Detected {name}"], timeout=1, check=True)
         except (OSError, subprocess.SubprocessError):

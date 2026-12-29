@@ -756,3 +756,17 @@ ollie feedback summary --hours 168
 Reviews are stored with their events and deleted with history retention/clear.
 Reviewed precision describes only manually reviewed detections, not recall
 or overall accuracy. Ollie does not automatically retrain or change rules.
+
+### Global notification budget
+
+```bash
+ollie alert-budget 6
+ollie alert-budget
+ollie alert-budget 0
+```
+
+Limit popup attempts across all watched sounds to a rolling 60-second budget
+(0 = unlimited, the default). Settings are checked before each delivery.
+Suppressed alerts are not queued or replayed, and stored detections remain
+unchanged. This budget is in-memory per listener, resets when the setting
+changes or the process restarts, and never overrides mute, snooze or quiet hours.

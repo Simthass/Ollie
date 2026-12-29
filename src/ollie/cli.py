@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from . import (
+    alert_budget,
     calibration,
     catalog,
     devices,
@@ -446,6 +447,8 @@ def main(argv: list[str] | None = None) -> int:
     for action in ("list", "summary"):
         command = actions.add_parser(action)
         command.add_argument("--hours", type=float, default=24)
+    budget = commands.add_parser("alert-budget", help="Limit desktop popup attempts per minute")
+    budget.add_argument("per_minute", nargs="?", type=int, help="0 means unlimited")
     add_history_commands(commands)
     check = add_measurements(commands)
     calibrate = commands.add_parser("calibrate", help="Compare thresholds on labeled WAV clips")
@@ -566,6 +569,12 @@ def main(argv: list[str] | None = None) -> int:
             from .desktop import run
 
             return run(tray_only=args.tray)
+        if args.command == "alert-budget":
+            if args.per_minute is not None:
+                alert_budget.configure(args.per_minute)
+            limit = alert_budget.configured()
+            print(f"Popup budget: {limit}/minute" if limit else "Popup budget: unlimited")
+            return 0
         if args.command == "feedback":
             if args.feedback_action == "mark":
                 feedback.mark(args.id, args.verdict)
