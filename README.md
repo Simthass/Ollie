@@ -776,3 +776,29 @@ changes or the process restarts, and never overrides mute, snooze or quiet hours
 Run `ollie status-bar` for a compact JSON status including capture health,
 notification suppression and popup-budget state. It does not start capture.
 See [Waybar integration](docs/waybar.md) for Hyprland configuration.
+
+### Development and release checks
+
+GitHub Actions checks Python 3.11–3.13 with the offscreen desktop backend,
+runs Ruff and the default test suite, and builds and checks wheel and source
+distributions. The release job installs the wheel and runs a clean-state
+CLI smoke check. It does not publish packages or require secrets.
+
+To reproduce locally:
+
+```bash
+python -m pip install -e '.[dev,desktop]'
+ruff check .
+ruff format --check .
+QT_QPA_PLATFORM=offscreen python -m pytest -q
+python -m pip install build twine
+python -m build
+python -m twine check dist/*
+python -m pip install --force-reinstall --no-deps dist/*.whl
+python scripts/check_release.py dist/*.whl
+```
+
+Model-dependent tests require the explicitly installed YAMNet assets and
+OLLIE_TEST_YAMNET=1. Real microphone/desktop integration must also be checked
+on a Linux desktop; default CI does not activate audio hardware or download
+model assets.
