@@ -33,6 +33,7 @@ from . import (
     runtime,
     service,
     snooze,
+    status_bar,
 )
 from .audio import _input_format, microphone, notify
 from .detection import HOP, RATE, SAMPLES, WINDOW, features, match
@@ -449,6 +450,8 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("--hours", type=float, default=24)
     budget = commands.add_parser("alert-budget", help="Limit desktop popup attempts per minute")
     budget.add_argument("per_minute", nargs="?", type=int, help="0 means unlimited")
+    bar = commands.add_parser("status-bar", help="Emit read-only Waybar JSON")
+    bar.add_argument("--last-event", action="store_true", help="Include last saved sound")
     add_history_commands(commands)
     check = add_measurements(commands)
     calibrate = commands.add_parser("calibrate", help="Compare thresholds on labeled WAV clips")
@@ -569,6 +572,9 @@ def main(argv: list[str] | None = None) -> int:
             from .desktop import run
 
             return run(tray_only=args.tray)
+        if args.command == "status-bar":
+            print(json.dumps(status_bar.report(last_event=args.last_event), ensure_ascii=False))
+            return 0
         if args.command == "alert-budget":
             if args.per_minute is not None:
                 alert_budget.configure(args.per_minute)

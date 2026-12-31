@@ -770,3 +770,9 @@ Limit popup attempts across all watched sounds to a rolling 60-second budget
 Suppressed alerts are not queued or replayed, and stored detections remain
 unchanged. This budget is in-memory per listener, resets when the setting
 changes or the process restarts, and never overrides mute, snooze or quiet hours.
+
+### Waybar and Linux status bars
+
+Run `ollie status-bar` for a compact JSON status including capture health,
+notification suppression and popup-budget state. It does not start capture.
+See [Waybar integration](docs/waybar.md) for Hyprland configuration.
